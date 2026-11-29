@@ -79,6 +79,16 @@ def main() -> None:
         ml_summary["urgency_model"]["metrics"]["cv_mean_accuracy"],
     )
 
+    # Step 6 — Duplicate Ticket Detection (Cosine Similarity)
+    logger.info("Detecting duplicate tickets using cosine similarity …")
+    from algo.duplicate_detector import flag_duplicates_in_db
+    dup_summary = flag_duplicates_in_db(db_path=db_path, threshold=0.85)
+    logger.info(
+        "Duplicate detection complete: %d / %d tickets flagged as duplicates (threshold=0.85)",
+        dup_summary["duplicates_found"],
+        dup_summary["total_tickets"],
+    )
+
     # Subsequent steps will be added here.
 
 
