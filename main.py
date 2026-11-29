@@ -29,25 +29,43 @@ def main() -> None:
     initialise_database(db_path)
     logger.info("Database ready.")
 
-    # Step 2 — generate dataset (if needed) and load into DB
-    raw_csv = Path("data/support_tickets_raw.csv")
-    if not raw_csv.exists():
-        logger.info("Generating synthetic dataset …")
-        from data.generate_sample_data import generate_tickets, OUT_PATH
-        df = generate_tickets()
-        df.to_csv(OUT_PATH, index=False)
-        logger.info("Dataset saved to %s", OUT_PATH)
+    # Step 2 — generate dataset (if needed) and load into DB if empty
+    from db.database import get_connection
+    with get_connection(db_path) as conn:
+        ticket_count = conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0]
 
-    logger.info("Loading and cleaning dataset into database …")
-    from data.loader import load_and_insert
-    summary = load_and_insert(csv_path=raw_csv, db_path=db_path)
-    logger.info("Load summary: %s", summary)
+    if ticket_count == 0:
+        raw_csv = Path("data/support_tickets_raw.csv")
+        if not raw_csv.exists():
+            logger.info("Generating synthetic dataset …")
+            from data.generate_sample_data import generate_tickets, OUT_PATH
+            df = generate_tickets()
+            df.to_csv(OUT_PATH, index=False)
+            logger.info("Dataset saved to %s", OUT_PATH)
 
-    # Step 3 — NLP pipeline (clean, extract entities, sentiment)
-    logger.info("Running NLP pipeline …")
-    from nlp.pipeline import run_nlp_pipeline
-    nlp_summary = run_nlp_pipeline(db_path=db_path)
-    logger.info("NLP summary: %s", nlp_summary)
+        logger.info("Loading and cleaning dataset into database …")
+        from data.loader import load_and_insert
+        summary = load_and_insert(csv_path=raw_csv, db_path=db_path)
+        logger.info("Load summary: %s", summary)
+
+        # Step 3 — NLP pipeline (clean, extract entities, sentiment)
+        logger.info("Running NLP pipeline …")
+        from nlp.pipeline import run_nlp_pipeline
+        nlp_summary = run_nlp_pipeline(db_path=db_path)
+        logger.info("NLP summary: %s", nlp_summary)
+    else:
+        logger.info("Database already contains %d tickets; skipping raw load and NLP.", ticket_count)
+
+    # Step 4 — Exploratory Data Analysis (EDA) with charts
+    logger.info("Running EDA and generating charts …")
+    from analysis.eda import run_eda
+    eda_summary = run_eda(db_path=db_path)
+    logger.info(
+        "EDA complete: %d tickets analyzed across %d categories, charts generated: %s",
+        eda_summary["total_tickets"],
+        len(eda_summary["category_distribution"]),
+        list(eda_summary["charts"].keys()),
+    )
 
     # Subsequent steps will be added here.
 
