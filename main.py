@@ -67,6 +67,18 @@ def main() -> None:
         list(eda_summary["charts"].keys()),
     )
 
+    # Step 5 — Category and Urgency Classifiers
+    logger.info("Training Category and Urgency classifiers …")
+    from ml.classifier import train_both_classifiers
+    ml_summary = train_both_classifiers(db_path=db_path)
+    logger.info(
+        "ML Training complete: Category Model Test Acc=%.4f (CV=%.4f), Urgency Model Test Acc=%.4f (CV=%.4f)",
+        ml_summary["category_model"]["metrics"]["test_accuracy"],
+        ml_summary["category_model"]["metrics"]["cv_mean_accuracy"],
+        ml_summary["urgency_model"]["metrics"]["test_accuracy"],
+        ml_summary["urgency_model"]["metrics"]["cv_mean_accuracy"],
+    )
+
     # Subsequent steps will be added here.
 
 
