@@ -131,6 +131,43 @@ def main() -> None:
         outliers.get("length_outliers", {}).get("count", 0),
     )
 
+    # Step 9 — Screenshot Preprocessing with OpenCV + OCR
+    logger.info("Executing Step 9: Vision & OCR Screenshot Preprocessing …")
+    from vision.ocr import (
+        create_sample_screenshot,
+        extract_data_from_screenshot,
+        is_ocr_available,
+    )
+    screenshot_dir = Path("data/screenshots")
+    screenshot_dir.mkdir(parents=True, exist_ok=True)
+    sample_img_path = screenshot_dir / "sample_billing_error.png"
+
+    sample_lines = [
+        "CRITICAL ERROR: Transaction Failed",
+        "Order Reference: #93841",
+        "Billing Account: billing-support@globex.org",
+        "Failed Amount: $289.99 on 2026-05-18",
+        "Gateway Timeout 504 - Please retry or contact support.",
+    ]
+    create_sample_screenshot(
+        text_lines=sample_lines,
+        output_path=sample_img_path,
+        width=750,
+        height=320,
+        title="BILLING GATEWAY FAILURE ALERT",
+    )
+    ocr_result = extract_data_from_screenshot(sample_img_path, preprocess=True)
+    logger.info(
+        "Vision OCR ready (available=%s). Characters extracted=%d, Orders=%s, Emails=%s, Amounts=%s, Dates=%s, Sentiment=%.4f",
+        ocr_result["ocr_available"],
+        ocr_result["char_count"],
+        ocr_result["order_ids"],
+        ocr_result["emails"],
+        ocr_result["amounts"],
+        ocr_result["dates"],
+        ocr_result["sentiment_score"],
+    )
+
     # Subsequent steps will be added here.
 
 
