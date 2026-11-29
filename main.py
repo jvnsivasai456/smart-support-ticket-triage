@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+
 from db.database import initialise_database, DEFAULT_DB_PATH
 
 logging.basicConfig(
@@ -27,6 +28,20 @@ def main() -> None:
     logger.info("Initialising database at %s", db_path)
     initialise_database(db_path)
     logger.info("Database ready.")
+
+    # Step 2 — generate dataset (if needed) and load into DB
+    raw_csv = Path("data/support_tickets_raw.csv")
+    if not raw_csv.exists():
+        logger.info("Generating synthetic dataset …")
+        from data.generate_sample_data import generate_tickets, OUT_PATH
+        df = generate_tickets()
+        df.to_csv(OUT_PATH, index=False)
+        logger.info("Dataset saved to %s", OUT_PATH)
+
+    logger.info("Loading and cleaning dataset into database …")
+    from data.loader import load_and_insert
+    summary = load_and_insert(csv_path=raw_csv, db_path=db_path)
+    logger.info("Load summary: %s", summary)
 
     # Subsequent steps will be added here.
 
