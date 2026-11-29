@@ -168,6 +168,47 @@ def main() -> None:
         ocr_result["sentiment_score"],
     )
 
+    # Step 10 — Pipeline that connects all steps
+    logger.info("Executing Step 10: Central Unified Triage Pipeline …")
+    from pipeline import TriagePipeline
+    pipeline = TriagePipeline(db_path=db_path)
+    pipeline.initialize()
+
+    # Demonstrate live end-to-end triage of an incoming ticket with screenshot attachment
+    incoming_ticket = {
+        "subject": "Urgent Billing Error on Order #88412",
+        "body": "I was charged twice and the transaction timed out! Please refund $289.99 immediately to my card. See attached screenshot.",
+        "customer_email": "sarah.connor@cyberdyne.com",
+        "attachment_path": sample_img_path,
+        "auto_save": True,
+    }
+    triage_output = pipeline.triage_ticket(**incoming_ticket)
+    logger.info(
+        "Live Triage Result: Ticket ID=%d | Category='%s' (conf=%.2f) | Urgency='%s' | Priority=%.2f | Duplicate=%s | Agent=%s | Orders=%s, Emails=%s, Amounts=%s",
+        triage_output["ticket_id"],
+        triage_output["category"],
+        triage_output["category_confidence"],
+        triage_output["urgency"],
+        triage_output["priority_score"],
+        triage_output["is_duplicate"],
+        triage_output["assigned_agent_name"],
+        triage_output["entities"]["order_ids"],
+        triage_output["entities"]["emails"],
+        triage_output["entities"]["amounts"],
+    )
+
+    top_queue = pipeline.get_priority_queue(limit=3)
+    logger.info("Top 3 Tickets in Priority Queue:")
+    for idx, t in enumerate(top_queue, 1):
+        logger.info(
+            "  #%d Ticket %s: Urgency=%s, Priority=%.2f, Subject='%s'",
+            idx,
+            t.get("ticket_id"),
+            t.get("urgency"),
+            t.get("priority_score", 0.0),
+            t.get("subject"),
+        )
+
     # Subsequent steps will be added here.
 
 

@@ -208,6 +208,25 @@ class DuplicateDetector:
 
         return None
 
+    def add_ticket(self, ticket_id: int, text: str) -> None:
+        """Add a single ticket to the active index incrementally.
+
+        Args:
+            ticket_id: Database ID of the ticket.
+            text: Ticket raw or combined text.
+        """
+        if self.vectorizer is None or self.matrix is None:
+            self.fit([ticket_id], [text])
+            return
+
+        clean = clean_text(text) or text.strip()
+        from scipy.sparse import vstack
+        new_vec = self.vectorizer.transform([clean if clean else "<empty>"])
+        self.matrix = vstack([self.matrix, new_vec])
+        self.ticket_ids.append(ticket_id)
+        self.corpus_texts.append(text)
+        logger.debug("Added ticket %d to duplicate detector index (total=%d)", ticket_id, len(self.ticket_ids))
+
 
 # ---------------------------------------------------------------------------
 # Database Sync
