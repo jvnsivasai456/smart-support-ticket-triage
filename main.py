@@ -43,6 +43,12 @@ def main() -> None:
     summary = load_and_insert(csv_path=raw_csv, db_path=db_path)
     logger.info("Load summary: %s", summary)
 
+    # Step 3 — NLP pipeline (clean, extract entities, sentiment)
+    logger.info("Running NLP pipeline …")
+    from nlp.pipeline import run_nlp_pipeline
+    nlp_summary = run_nlp_pipeline(db_path=db_path)
+    logger.info("NLP summary: %s", nlp_summary)
+
     # Subsequent steps will be added here.
 
 
