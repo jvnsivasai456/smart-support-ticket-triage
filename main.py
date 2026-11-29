@@ -89,6 +89,18 @@ def main() -> None:
         dup_summary["total_tickets"],
     )
 
+    # Step 7 — Priority Queue using Heap (heapq)
+    logger.info("Computing ticket priority scores and populating heap queue …")
+    from algo.priority_queue import update_db_priorities
+    priority_summary = update_db_priorities(db_path=db_path)
+    logger.info(
+        "Priority Queue ready: %d tickets ranked. Mean=%.2f, Max=%.2f, Top Ticket ID=%s",
+        priority_summary["total_tickets"],
+        priority_summary["mean_priority"],
+        priority_summary["max_priority"],
+        priority_summary["top_ticket"].get("ticket_id") if priority_summary.get("top_ticket") else None,
+    )
+
     # Subsequent steps will be added here.
 
 
