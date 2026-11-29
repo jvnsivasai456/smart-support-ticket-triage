@@ -101,6 +101,36 @@ def main() -> None:
         priority_summary["top_ticket"].get("ticket_id") if priority_summary.get("top_ticket") else None,
     )
 
+    # Step 8 — SciPy Statistics (Chi-Square & Outliers)
+    logger.info("Executing Step 8: SciPy Statistical Analysis …")
+    from analysis.statistics import run_statistical_analysis
+    stats_results = run_statistical_analysis(db_path=db_path)
+    cat_urg = stats_results.get("chi_square_category_vs_urgency", {})
+    cat_stat = stats_results.get("chi_square_category_vs_status", {})
+    outliers = stats_results.get("outliers", {})
+    logger.info(
+        "Chi-Square (Category vs Urgency): chi2=%.4f, p-value=%.4f, dof=%d, Cramér's V=%.4f, significant=%s",
+        cat_urg.get("chi2_statistic", 0.0),
+        cat_urg.get("p_value", 1.0),
+        cat_urg.get("degrees_of_freedom", 0),
+        cat_urg.get("cramers_v", 0.0),
+        cat_urg.get("is_significant", False),
+    )
+    logger.info(
+        "Chi-Square (Category vs Status): chi2=%.4f, p-value=%.4f, dof=%d, Cramér's V=%.4f, significant=%s",
+        cat_stat.get("chi2_statistic", 0.0),
+        cat_stat.get("p_value", 1.0),
+        cat_stat.get("degrees_of_freedom", 0),
+        cat_stat.get("cramers_v", 0.0),
+        cat_stat.get("is_significant", False),
+    )
+    logger.info(
+        "Outliers Detected: Sentiment=%d, Priority=%d, Text Length=%d",
+        outliers.get("sentiment_outliers", {}).get("count", 0),
+        outliers.get("priority_outliers", {}).get("count", 0),
+        outliers.get("length_outliers", {}).get("count", 0),
+    )
+
     # Subsequent steps will be added here.
 
 
