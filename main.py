@@ -209,6 +209,22 @@ def main() -> None:
             t.get("subject"),
         )
 
+    # Step 11 — Rule-based Chatbot for natural language triage queries
+    logger.info("Executing Step 11: Rule-Based Chatbot Engine …")
+    from chatbot.bot import ChatbotEngine
+    bot = ChatbotEngine(db_path=db_path)
+
+    sample_queries = [
+        "Show urgent billing tickets this week",
+        "How many open technical tickets?",
+        "Show top priority tickets",
+        "Show details of ticket #22",
+    ]
+    for q in sample_queries:
+        answer = bot.ask(q)
+        first_line = answer["response_text"].split("\n")[0]
+        logger.info("Chatbot Query: '%s' -> %s (matches=%d)", q, first_line, answer["count"])
+
     # Subsequent steps will be added here.
 
 
