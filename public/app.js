@@ -1,12 +1,33 @@
 /* Smart Triage Helpdesk SPA Controller */
 
+const VIEW_META = {
+  overview: {
+    title: "Dashboard Overview",
+    subtitle: "Support volume, SLA alerts, and routing status at a glance",
+  },
+  inbox: {
+    title: "Ticket Queue",
+    subtitle: "Inspect customer messages, AI analysis, and dispatch updates",
+  },
+  analytics: {
+    title: "Analytics & Reports",
+    subtitle: "Volume trends, customer sentiment polarity, and statistical insights",
+  },
+  agents: {
+    title: "Team Workload",
+    subtitle: "Agent capacity, open queue distribution, and ticket assignments",
+  },
+};
+
 const state = {
   tickets: [],
   agents: [],
   selectedTicketId: null,
   urgencyFilter: "All",
+  overviewUrgency: "All",
   agentFilter: null,
-  currentView: "inbox",
+  agentFilterName: "",
+  currentView: "overview",
   searchTimer: null,
   charts: {},
 };
@@ -21,6 +42,32 @@ function esc(value) {
   }[ch]));
 }
 
+function initials(name) {
+  return String(name || "?")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+}
+
+function formatStatus(st) {
+  const map = {
+    open: "Open",
+    in_progress: "In Progress",
+    resolved: "Resolved",
+    closed: "Closed",
+  };
+  return map[st] || String(st || "Open");
+}
+
+function sentimentMeta(score) {
+  const s = Number(score ?? 0);
+  if (s <= -0.05) return { label: "Negative", cls: "neg", val: s };
+  if (s >= 0.05) return { label: "Positive", cls: "pos", val: s };
+  return { label: "Neutral", cls: "neu", val: s };
+}
+
 function showToast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
@@ -30,14 +77,22 @@ function showToast(msg) {
 
 /* ---------------- Navigation & Views ---------------- */
 
-function switchView(viewName, btnEl) {
+function switchView(viewName) {
+  if (!VIEW_META[viewName]) viewName = "overview";
   state.currentView = viewName;
+
   document.querySelectorAll(".view-panel").forEach((v) => v.classList.remove("active"));
   document.getElementById("view-" + viewName).classList.add("active");
 
-  document.querySelectorAll(".top-tab[data-view]").forEach((b) => b.classList.remove("active"));
-  if (btnEl) btnEl.classList.add("active");
+  document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === viewName);
+  });
 
+  document.getElementById("page-title").textContent = VIEW_META[viewName].title;
+  document.getElementById("page-subtitle").textContent = VIEW_META[viewName].subtitle;
+
+  if (viewName === "overview") loadOverviewData();
+  if (viewName === "inbox") loadTickets();
   if (viewName === "analytics") loadAnalytics();
   if (viewName === "agents") loadAgentsView();
 }
@@ -45,38 +100,160 @@ function switchView(viewName, btnEl) {
 function applyQuickQueue(urgency, status) {
   state.urgencyFilter = urgency;
   state.agentFilter = null;
+  state.agentFilterName = "";
   document.getElementById("filter-status").value = status;
-  document.querySelectorAll("#urgency-chips .chip").forEach((c) => {
-    const label = c.textContent.toLowerCase();
-    c.classList.toggle("active", urgency === "All" ? label === "all" : label.includes(urgency));
-  });
-  switchView("inbox", document.querySelector('.top-tab[data-view="inbox"]'));
-  loadTickets();
+  syncFilterChipsAndReset();
+  switchView("inbox");
 }
 
-/* ---------------- System Health ---------------- */
+/* ---------------- System Health & Overview ---------------- */
 
 async function loadHealth() {
   try {
     const res = await fetch("/api/health");
     const d = await res.json();
-    document.getElementById("h-env").textContent = (d.environment || "local").toUpperCase();
-    document.getElementById("h-total").textContent = (d.total_tickets ?? 0).toLocaleString();
-    document.getElementById("h-ocr").textContent = d.ocr_available ? "Active" : "Standby";
-    document.getElementById("pill-open").textContent = d.open_queue ?? 0;
-    document.getElementById("pill-agents").textContent = d.active_agents ?? 0;
-    const rOpen = document.getElementById("rib-open");
-    if (rOpen) {
-      rOpen.textContent = (d.open_queue ?? 0).toLocaleString();
-      document.getElementById("rib-crit").textContent = (d.critical_open ?? 0).toLocaleString();
-      document.getElementById("rib-res").textContent = (d.resolved_tickets ?? 0).toLocaleString();
-    }
+    const total = Number(d.total_tickets ?? 0);
+    const open = Number(d.open_queue ?? 0);
+    const inProg = Number(d.in_progress ?? 0);
+    const active = open + inProg;
+    const resolved = Number(d.resolved_tickets ?? 0);
+    const agents = Number(d.active_agents ?? 0);
+    const resRate = total > 0 ? ((resolved / total) * 100).toFixed(1) : "0.0";
+    const avgLoad = agents > 0 ? Math.round(active / agents) : 0;
+
+    document.getElementById("h-total").textContent = total.toLocaleString();
+    document.getElementById("h-ocr").textContent = d.ocr_available ? "Ready" : "Standby";
+    document.getElementById("nav-active-count").textContent = active.toLocaleString();
+    document.getElementById("nav-agent-count").textContent = agents.toLocaleString();
+
+    document.getElementById("ov-active").textContent = active.toLocaleString();
+    document.getElementById("ov-active-sub").textContent = `${open.toLocaleString()} open · ${inProg.toLocaleString()} in progress`;
+    document.getElementById("ov-critical").textContent = Number(d.critical_open ?? 0).toLocaleString();
+    document.getElementById("ov-res-rate").textContent = `${resRate}%`;
+    document.getElementById("ov-res-sub").textContent = `${resolved.toLocaleString()} of ${total.toLocaleString()} resolved`;
+    document.getElementById("ov-agents").textContent = agents.toLocaleString();
+    document.getElementById("ov-agents-sub").textContent = `~${avgLoad} active tickets per agent`;
   } catch (err) {
     console.error("Health error:", err);
   }
 }
 
-/* ---------------- Priority Feed & Inspector ---------------- */
+async function loadOverviewData() {
+  await Promise.all([
+    loadOverviewQueue(state.overviewUrgency),
+    loadOverviewChartsAndTeam(),
+  ]);
+}
+
+async function loadOverviewQueue(urgency = "All", btnEl = null) {
+  state.overviewUrgency = urgency;
+  if (btnEl) {
+    document.querySelectorAll("#ov-queue-tabs .seg-btn").forEach((b) => b.classList.remove("active"));
+    btnEl.classList.add("active");
+  }
+
+  const params = new URLSearchParams({
+    status: "active",
+    urgency,
+    limit: "8",
+  });
+  const res = await fetch("/api/tickets?" + params.toString());
+  const data = await res.json();
+  const rows = data.tickets || [];
+
+  const tbody = document.getElementById("ov-queue-tbody");
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">No active tickets match this urgency filter.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map((t) => {
+    const sent = sentimentMeta(t.sentiment_score);
+    return `
+      <tr class="clickable-row" onclick="jumpToTicket(${t.ticket_id})">
+        <td>
+          <span class="ticket-cell-title">#${t.ticket_id} · ${esc(t.subject)}</span>
+          <div class="ticket-cell-sub">${esc(t.category_name || "General")}${t.order_id ? ` · Order ${esc(t.order_id)}` : ""}</div>
+        </td>
+        <td><span class="badge b-${esc(t.urgency)}">${esc(t.urgency)}</span></td>
+        <td>
+          <span class="sentiment-pill"><span class="sent-dot ${sent.cls}"></span>${sent.label}</span>
+        </td>
+        <td style="white-space:nowrap;">${esc(t.agent_name || "Unassigned")}</td>
+        <td><span class="badge b-status-${esc(t.status)}">${esc(formatStatus(t.status))}</span></td>
+      </tr>
+    `;
+  }).join("");
+}
+
+async function loadOverviewChartsAndTeam() {
+  try {
+    const [anRes, agRes] = await Promise.all([fetch("/api/analytics"), fetch("/api/agents")]);
+    const anData = await anRes.json();
+    const agData = await agRes.json();
+
+    const cats = (anData.distributions && anData.distributions.category) || [];
+    renderChart(
+      "chart-ov-category",
+      "bar",
+      cats.map((x) => x.category),
+      cats.map((x) => x.count),
+      "#162654",
+      true
+    );
+
+    const agents = agData.agents || [];
+    state.agents = agents;
+    const maxActive = Math.max(1, ...agents.map((a) => Number(a.active_tickets || 0)));
+
+    const barsEl = document.getElementById("ov-team-bars");
+    if (!agents.length) {
+      barsEl.innerHTML = `<div class="empty-cell">No active agents found.</div>`;
+      return;
+    }
+
+    barsEl.innerHTML = agents.map((a) => {
+      const active = Number(a.active_tickets || 0);
+      const pct = Math.round((active / maxActive) * 100);
+      return `
+        <div class="team-bar-row" onclick="filterByAgent(${a.agent_id}, '${esc(a.name)}')">
+          <div class="team-bar-top">
+            <span><span class="team-bar-name">${esc(a.name)}</span> <span class="team-bar-dept">· ${esc(a.department || "General")}</span></span>
+            <span class="team-bar-count">${active} open</span>
+          </div>
+          <div class="team-bar-track">
+            <div class="team-bar-fill" style="width:${pct}%"></div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  } catch (err) {
+    console.error("Overview charts error:", err);
+  }
+}
+
+/* ---------------- Ticket Queue & Inspector ---------------- */
+
+function syncFilterChipsAndReset() {
+  document.querySelectorAll("#urgency-chips .chip").forEach((c) => {
+    const label = c.textContent.trim().toLowerCase();
+    c.classList.toggle("active", state.urgencyFilter === "All" ? label === "all" : label === state.urgencyFilter);
+  });
+
+  const agentPill = document.getElementById("agent-filter-pill");
+  if (state.agentFilter) {
+    agentPill.style.display = "inline-flex";
+    document.getElementById("agent-filter-label").textContent = `Agent: ${state.agentFilterName || "#" + state.agentFilter}`;
+  } else {
+    agentPill.style.display = "none";
+  }
+
+  const cat = document.getElementById("filter-category").value;
+  const st = document.getElementById("filter-status").value;
+  const search = document.getElementById("global-search").value.trim();
+  const hasFilters = state.urgencyFilter !== "All" || cat !== "All" || st !== "active" || Boolean(search) || Boolean(state.agentFilter);
+  document.getElementById("reset-filters-btn").style.display = hasFilters ? "inline-flex" : "none";
+}
 
 function setUrgencyFilter(urg, btn) {
   state.urgencyFilter = urg;
@@ -85,17 +262,36 @@ function setUrgencyFilter(urg, btn) {
   loadTickets();
 }
 
+function clearAgentFilter() {
+  state.agentFilter = null;
+  state.agentFilterName = "";
+  loadTickets();
+}
+
+function resetAllFilters() {
+  state.urgencyFilter = "All";
+  state.agentFilter = null;
+  state.agentFilterName = "";
+  document.getElementById("filter-category").value = "All";
+  document.getElementById("filter-status").value = "active";
+  document.getElementById("global-search").value = "";
+  loadTickets();
+}
+
 function debouncedSearch() {
   clearTimeout(state.searchTimer);
   state.searchTimer = setTimeout(() => {
     if (state.currentView !== "inbox") {
-      switchView("inbox", document.querySelector('.top-tab[data-view="inbox"]'));
+      switchView("inbox");
+      return;
     }
     loadTickets();
   }, 220);
 }
 
 async function loadTickets(selectId = null) {
+  syncFilterChipsAndReset();
+
   const cat = document.getElementById("filter-category").value;
   const st = document.getElementById("filter-status").value;
   const search = document.getElementById("global-search").value.trim();
@@ -115,7 +311,6 @@ async function loadTickets(selectId = null) {
   state.tickets = data.tickets || [];
   state.agents = data.agents || [];
 
-  // Populate category dropdown once
   const catSelect = document.getElementById("filter-category");
   if (catSelect.options.length === 1 && data.categories) {
     data.categories.forEach((c) => {
@@ -126,10 +321,11 @@ async function loadTickets(selectId = null) {
     });
   }
 
-  document.getElementById("feed-count").textContent = `${data.metrics.total_matches} matching tickets`;
-  document.getElementById("feed-mean-prio").textContent = `Mean Score: ${data.metrics.mean_priority.toFixed(2)}`;
-  const rPrio = document.getElementById("rib-prio");
-  if (rPrio) rPrio.textContent = data.metrics.mean_priority.toFixed(2);
+  const totalMatches = Number(data.metrics?.total_matches ?? state.tickets.length);
+  document.getElementById("feed-count").textContent =
+    totalMatches > state.tickets.length
+      ? `Showing top ${state.tickets.length} of ${totalMatches.toLocaleString()} matching tickets`
+      : `${totalMatches.toLocaleString()} matching ticket${totalMatches === 1 ? "" : "s"}`;
 
   renderFeed();
 
@@ -140,9 +336,9 @@ async function loadTickets(selectId = null) {
     selectTicket(state.tickets[0].ticket_id);
   } else {
     document.getElementById("inspector-pane").innerHTML = `
-      <div style="margin:auto;text-align:center;color:var(--muted);">
-        <h3>No Tickets Match Filters</h3>
-        <p style="margin-top:6px;">Try clearing the search or urgency filter.</p>
+      <div class="inspector-empty">
+        <h3>No Tickets Found</h3>
+        <p>Try clearing filters or broadening your search terms.</p>
       </div>`;
   }
 }
@@ -150,14 +346,13 @@ async function loadTickets(selectId = null) {
 function renderFeed() {
   const feedEl = document.getElementById("feed-list");
   if (!state.tickets.length) {
-    feedEl.innerHTML = `<div style="padding:20px;color:var(--muted);">No tickets in this queue view.</div>`;
+    feedEl.innerHTML = `<div class="empty-cell">No tickets match the selected filters.</div>`;
     return;
   }
 
   feedEl.innerHTML = state.tickets.map((t) => {
     const selected = t.ticket_id === state.selectedTicketId ? "selected" : "";
-    const prio = Number(t.priority_score ?? 0).toFixed(1);
-    const dupBadge = t.duplicate_of ? `<span class="badge b-dup">Dup #${t.duplicate_of}</span>` : "";
+    const dupBadge = t.duplicate_of ? `<span class="badge b-dup">Duplicate #${t.duplicate_of}</span>` : "";
     return `
       <div class="feed-item urg-${esc(t.urgency)} ${selected}" data-id="${t.ticket_id}" onclick="selectTicket(${t.ticket_id})">
         <div class="feed-item-top">
@@ -166,9 +361,8 @@ function renderFeed() {
         </div>
         <div class="feed-item-title">${esc(t.subject)}</div>
         <div class="feed-item-badges">
-          <span class="badge b-${esc(t.urgency)}">${esc(t.urgency).toUpperCase()}</span>
-          <span class="badge b-prio">⚡ ${prio}</span>
-          <span class="badge">${esc(t.status)}</span>
+          <span class="badge b-${esc(t.urgency)}">${esc(t.urgency)}</span>
+          <span class="badge b-status-${esc(t.status)}">${esc(formatStatus(t.status))}</span>
           ${dupBadge}
         </div>
       </div>
@@ -185,85 +379,91 @@ async function selectTicket(ticketId) {
   const pane = document.getElementById("inspector-pane");
   const res = await fetch("/api/tickets/" + ticketId);
   if (!res.ok) {
-    pane.innerHTML = `<div class="panel-card">Could not load ticket #${ticketId}</div>`;
+    pane.innerHTML = `<div class="card">Could not load ticket #${ticketId}.</div>`;
     return;
   }
   const t = await res.json();
 
-  const sent = Number(t.sentiment_score ?? 0);
-  const sentPct = Math.max(2, Math.min(98, ((sent + 1) / 2) * 100));
-  const sentLabel = sent <= -0.05 ? "Negative" : sent >= 0.05 ? "Positive" : "Neutral";
-  const prio = Number(t.priority_score ?? 0).toFixed(2);
+  const sent = sentimentMeta(t.sentiment_score);
+  const sentPct = Math.max(2, Math.min(98, ((sent.val + 1) / 2) * 100));
   const ent = t.entities || {};
 
   const dupBanner = t.duplicate_of
-    ? `<div class="panel-card" style="border-color:var(--gold);background:var(--gold-bg);color:var(--navy);">
-         ⚠️ <strong>Duplicate Ticket:</strong> Linked to primary Ticket
+    ? `<div class="card" style="border-color:var(--gold);background:var(--gold-bg);padding:12px 16px;">
+         <strong>Duplicate Ticket:</strong> Linked to primary Ticket
          <span class="chat-ticket-link" onclick="jumpToTicket(${t.duplicate_of})">#${t.duplicate_of}</span>
        </div>`
     : "";
 
   const childDups = (t.child_duplicates || []).length
-    ? `<div style="margin-top:12px;font-size:12px;color:var(--muted);">Linked child duplicates: ${t.child_duplicates
-        .map((d) => `<span class="chat-ticket-link" onclick="jumpToTicket(${d.ticket_id})">#${d.ticket_id}</span>`)
-        .join(", ")}</div>`
+    ? `<div class="card">
+         <div class="panel-heading">Related &amp; Duplicate Tickets (${t.child_duplicates.length})</div>
+         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+           ${t.child_duplicates
+             .map((d) => `<button type="button" class="chip" onclick="jumpToTicket(${d.ticket_id})">#${d.ticket_id}</button>`)
+             .join("")}
+         </div>
+       </div>`
     : "";
 
   const agentOptions = [
     `<option value="0">Unassigned</option>`,
-    ...state.agents.map((a) => `<option value="${a.agent_id}" ${a.agent_id === t.assigned_agent ? "selected" : ""}>${esc(a.name)} (${esc(a.department || "General")})</option>`),
+    ...state.agents.map(
+      (a) => `<option value="${a.agent_id}" ${a.agent_id === t.assigned_agent ? "selected" : ""}>${esc(a.name)} (${esc(a.department || "General")})</option>`
+    ),
   ].join("");
 
   pane.innerHTML = `
     <div class="inspector-header">
-      <div>
-        <div class="badges" style="display:flex;gap:8px;flex-wrap:wrap;">
-          <span class="badge b-${esc(t.urgency)}">${esc(t.urgency).toUpperCase()}</span>
-          <span class="badge b-prio">⚡ Priority ${prio}</span>
-          <span class="badge">${esc(t.category_name || "General")}</span>
-          <span class="badge">${esc(t.status)}</span>
-        </div>
-        <h1 class="inspector-title">#${t.ticket_id} — ${esc(t.subject)}</h1>
-        <div class="inspector-meta">
-          <span>👤 <strong>${esc(t.customer_email || "No email extracted")}</strong></span>
-          <span>📦 Order: <strong>${esc(t.order_id || "None")}</strong></span>
-          <span>🕒 Created: ${esc(t.created_at)}</span>
-        </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <span class="badge b-${esc(t.urgency)}">${esc(t.urgency)} Priority</span>
+        <span class="badge b-status-${esc(t.status)}">${esc(formatStatus(t.status))}</span>
+        <span class="badge">${esc(t.category_name || "General")}</span>
+        <span class="badge">Score ${Number(t.priority_score ?? 0).toFixed(1)}</span>
+      </div>
+      <h2 class="inspector-title">#${t.ticket_id} — ${esc(t.subject)}</h2>
+      <div class="inspector-meta">
+        <span>Customer: <strong>${esc(t.customer_email || "Not provided")}</strong></span>
+        <span>Order ID: <strong>${esc(t.order_id || "None")}</strong></span>
+        <span>Created: <strong>${esc(t.created_at)}</strong></span>
       </div>
     </div>
 
     ${dupBanner}
 
     <div class="inspector-layout">
-      <!-- Left Inspector Column -->
-      <div style="display:flex;flex-direction:column;gap:16px;">
-        <div class="panel-card">
-          <h3>Customer Message</h3>
+      <div class="inspector-col">
+        <div class="card">
+          <div class="panel-heading">Customer Message</div>
           <div class="message-box">${esc(t.body)}</div>
-          ${childDups}
         </div>
 
-        <div class="panel-card">
-          <h3>🧠 NLP Entities &amp; Sentiment Analysis</h3>
+        ${childDups}
+
+        <div class="card">
+          <div class="panel-heading">AI Triage Summary &amp; Extracted Details</div>
           <div>
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;">
-              <span>VADER Compound Polarity</span>
-              <strong>${sent >= 0 ? "+" : ""}${sent.toFixed(4)} (${sentLabel})</strong>
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;">
+              <span>Customer Tone</span>
+              <span class="sentiment-pill">
+                <span class="sent-dot ${sent.cls}"></span>
+                <strong>${sent.label}</strong> (${sent.val >= 0 ? "+" : ""}${sent.val.toFixed(2)})
+              </span>
             </div>
             <div class="sentiment-track"><div class="sentiment-pin" style="left:${sentPct}%;"></div></div>
           </div>
 
           <div class="entity-grid">
             <div class="entity-item">
-              <div class="entity-label">Order IDs</div>
+              <div class="entity-label">Order References</div>
               <div class="entity-val">${esc((ent.order_ids || []).join(", ") || t.order_id || "None")}</div>
             </div>
             <div class="entity-item">
-              <div class="entity-label">Emails Extracted</div>
+              <div class="entity-label">Email Addresses</div>
               <div class="entity-val">${esc((ent.emails || []).join(", ") || t.customer_email || "None")}</div>
             </div>
             <div class="entity-item">
-              <div class="entity-label">Currency Amounts</div>
+              <div class="entity-label">Amounts Mentioned</div>
               <div class="entity-val">${esc((ent.amounts || []).join(", ") || "None")}</div>
             </div>
             <div class="entity-item">
@@ -274,31 +474,33 @@ async function selectTicket(ticketId) {
         </div>
       </div>
 
-      <!-- Right Triage Actions Column -->
-      <div class="panel-card">
-        <h3>🛠️ Triage Controls</h3>
+      <div class="card">
+        <div class="panel-heading">Manage Ticket</div>
 
-        <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px;">Ticket Status</label>
+        <label class="field-label">Status</label>
         <div class="status-btn-row" id="ins-status-row">
           ${["open", "in_progress", "resolved", "closed"].map((st) => `
             <button type="button" class="status-opt ${t.status === st ? "active" : ""}" onclick="pickInspectorStatus('${st}', this)">
-              ${st.replace("_", " ").toUpperCase()}
+              ${esc(formatStatus(st))}
             </button>
           `).join("")}
         </div>
 
-        <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Urgency Override (Recomputes Heap Priority)</label>
+        <label class="field-label" for="ins-urgency">Urgency Level</label>
         <select id="ins-urgency" style="margin-bottom:12px;">
           ${["critical", "high", "medium", "low"].map((u) => `<option value="${u}" ${t.urgency === u ? "selected" : ""}>${u.toUpperCase()}</option>`).join("")}
         </select>
 
-        <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Assigned Support Agent</label>
+        <label class="field-label" for="ins-agent">Assigned Agent</label>
         <select id="ins-agent" style="margin-bottom:12px;">${agentOptions}</select>
 
-        <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Resolution Note</label>
-        <textarea id="ins-res-note" rows="3" placeholder="Add resolution summary or agent handoff notes…">${esc(t.resolution_note || "")}</textarea>
+        <label class="field-label" for="ins-res-note">Resolution / Handoff Note</label>
+        <textarea id="ins-res-note" rows="3" placeholder="Add resolution details or notes for the team…">${esc(t.resolution_note || "")}</textarea>
 
-        <button class="btn" style="width:100%;margin-top:12px;" onclick="saveTicketChanges(${t.ticket_id})">💾 Save Triage Update</button>
+        <div style="display:flex;gap:8px;margin-top:14px;">
+          <button type="button" class="btn btn-primary" style="flex:1;" onclick="saveTicketChanges(${t.ticket_id})">Save Changes</button>
+          ${t.status !== "resolved" ? `<button type="button" class="btn btn-forest" onclick="quickResolveTicket(${t.ticket_id})">Resolve</button>` : ""}
+        </div>
       </div>
     </div>
   `;
@@ -325,23 +527,30 @@ async function saveTicketChanges(ticketId) {
   });
 
   if (res.ok) {
-    showToast(`Ticket #${ticketId} updated`);
+    showToast(`Ticket #${ticketId} saved`);
     await Promise.all([loadHealth(), loadTickets(ticketId)]);
   } else {
-    showToast(`Failed to update ticket #${ticketId}`);
+    showToast(`Could not update ticket #${ticketId}`);
   }
+}
+
+async function quickResolveTicket(ticketId) {
+  document.getElementById("inspector-pane").dataset.pendingStatus = "resolved";
+  await saveTicketChanges(ticketId);
 }
 
 async function jumpToTicket(ticketId) {
   document.getElementById("filter-status").value = "All";
   state.urgencyFilter = "All";
-  document.querySelectorAll("#urgency-chips .chip").forEach((c, i) => c.classList.toggle("active", i === 0));
-  switchView("inbox", document.querySelector('.top-tab[data-view="inbox"]'));
+  state.agentFilter = null;
+  state.agentFilterName = "";
+  state.selectedTicketId = ticketId;
+  switchView("inbox");
   await loadTickets(ticketId);
   selectTicket(ticketId);
 }
 
-/* ---------------- New Ticket Modal + Screenshot OCR ---------------- */
+/* ---------------- New Ticket Modal ---------------- */
 
 function openNewTicketModal() {
   document.getElementById("new-ticket-modal").classList.add("open");
@@ -354,14 +563,14 @@ function closeNewTicketModal() {
 
 function updateFileLabel(input) {
   const lbl = document.getElementById("nt-drop-label");
-  lbl.textContent = input.files.length ? `📎 Attached: ${input.files[0].name}` : "📷 Click to attach a PNG/JPG error screenshot";
+  lbl.textContent = input.files.length ? `Attached: ${input.files[0].name}` : "Click to attach a PNG or JPG screenshot";
 }
 
 async function submitNewTicket(e) {
   e.preventDefault();
   const btn = document.getElementById("nt-submit-btn");
   btn.disabled = true;
-  btn.textContent = "⏳ Running AI Triage…";
+  btn.textContent = "Creating & Triaging…";
 
   try {
     const fd = new FormData();
@@ -387,17 +596,17 @@ async function submitNewTicket(e) {
     document.getElementById("triage-form").reset();
     updateFileLabel(fileInput);
 
-    showToast(`Ticket #${result.ticket_id} triaged → ${result.category} (${result.urgency.toUpperCase()}, Score ${result.priority_score.toFixed(1)})`);
-    await Promise.all([loadHealth(), loadTickets(result.ticket_id)]);
+    showToast(`Ticket #${result.ticket_id} created (${result.category} · ${result.urgency.toUpperCase()})`);
+    await Promise.all([loadHealth(), jumpToTicket(result.ticket_id)]);
   } catch (err) {
     showToast("Error: " + err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "⚡ Run Live Triage";
+    btn.textContent = "Create & Triage";
   }
 }
 
-/* ---------------- Slide-Out AI Copilot ---------------- */
+/* ---------------- Slide-Out AI Assistant ---------------- */
 
 function toggleCopilot(forceState = null) {
   const drawer = document.getElementById("copilot-drawer");
@@ -444,12 +653,15 @@ async function sendCopilotQuery(query) {
   box.scrollTop = box.scrollHeight;
 }
 
-/* ---------------- Analytics & SciPy Stats ---------------- */
+/* ---------------- Analytics & Charts ---------------- */
 
 function renderChart(canvasId, type, labels, values, colors, horizontal = false) {
   if (typeof Chart === "undefined") return;
+  const el = document.getElementById(canvasId);
+  if (!el) return;
   if (state.charts[canvasId]) state.charts[canvasId].destroy();
-  const ctx = document.getElementById(canvasId).getContext("2d");
+  const ctx = el.getContext("2d");
+
   state.charts[canvasId] = new Chart(ctx, {
     type,
     data: {
@@ -466,10 +678,11 @@ function renderChart(canvasId, type, labels, values, colors, horizontal = false)
       indexAxis: horizontal ? "y" : "x",
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: type === "doughnut", labels: { color: "#162654" } } },
+      layout: { padding: { right: 14, left: 4 } },
+      plugins: { legend: { display: type === "doughnut", position: "bottom", labels: { color: "#162654", padding: 14 } } },
       scales: type === "doughnut" ? {} : {
-        x: { ticks: { color: "#697082" }, grid: { color: "rgba(22, 38, 84, 0.06)" } },
-        y: { ticks: { color: "#697082" }, grid: { color: "rgba(22, 38, 84, 0.06)" } },
+        x: { ticks: { color: "#667085" }, grid: { color: "rgba(22, 38, 84, 0.05)" } },
+        y: { ticks: { color: "#667085" }, grid: { color: "rgba(22, 38, 84, 0.05)" } },
       },
     },
   });
@@ -481,12 +694,29 @@ async function loadAnalytics() {
   const s = data.statistics || {};
   const d = data.distributions || {};
   const sent = d.sentiment || {};
+  const chiCatUrg = s.chi_square_category_vs_urgency || {};
 
   document.getElementById("analytics-kpis").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Total Analyzed</div><div class="kpi-val">${(s.total_tickets ?? 0).toLocaleString()}</div><div class="kpi-sub">Active dataset</div></div>
-    <div class="kpi-card"><div class="kpi-label">Mean VADER Sentiment</div><div class="kpi-val">${(sent.overall_mean ?? 0).toFixed(4)}</div><div class="kpi-sub">Median: ${(sent.overall_median ?? 0).toFixed(4)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Sentiment Range</div><div class="kpi-val">${(sent.overall_min ?? 0).toFixed(2)} to ${(sent.overall_max ?? 0).toFixed(2)}</div><div class="kpi-sub">Std Dev: ${(sent.overall_std ?? 0).toFixed(3)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Chi² p-Value (Cat×Urg)</div><div class="kpi-val">${((s.chi_square_category_vs_urgency || {}).p_value ?? 1).toFixed(4)}</div><div class="kpi-sub">Cramér's V: ${((s.chi_square_category_vs_urgency || {}).cramers_v ?? 0).toFixed(4)}</div></div>
+    <div class="metric-card accent-navy">
+      <div class="metric-head"><span class="metric-label">Total Tickets Analyzed</span></div>
+      <div class="metric-value">${(s.total_tickets ?? 0).toLocaleString()}</div>
+      <div class="metric-sub">Full historical dataset</div>
+    </div>
+    <div class="metric-card accent-gold">
+      <div class="metric-head"><span class="metric-label">Avg Customer Sentiment</span></div>
+      <div class="metric-value">${(sent.overall_mean ?? 0).toFixed(3)}</div>
+      <div class="metric-sub">Median: ${(sent.overall_median ?? 0).toFixed(3)}</div>
+    </div>
+    <div class="metric-card accent-terra">
+      <div class="metric-head"><span class="metric-label">Sentiment Spread</span></div>
+      <div class="metric-value">${(sent.overall_min ?? 0).toFixed(2)} to ${(sent.overall_max ?? 0).toFixed(2)}</div>
+      <div class="metric-sub">Std Dev: ${(sent.overall_std ?? 0).toFixed(3)}</div>
+    </div>
+    <div class="metric-card accent-forest">
+      <div class="metric-head"><span class="metric-label">Category vs Urgency (p)</span></div>
+      <div class="metric-value">${(chiCatUrg.p_value ?? 1).toFixed(4)}</div>
+      <div class="metric-sub">${chiCatUrg.is_significant ? "Statistically significant" : "Independent distribution"}</div>
+    </div>
   `;
 
   const cats = d.category || [];
@@ -502,58 +732,103 @@ async function loadAnalytics() {
   renderChart("chart-sentiment", "bar", sentLabels, sentVals, sentVals.map((v) => (v < 0 ? "#a13520" : "#1e6f50")), true);
 
   const sts = d.status || [];
-  renderChart("chart-status", "bar", sts.map((x) => x.status), sts.map((x) => x.count), "#d7912f");
+  renderChart("chart-status", "bar", sts.map((x) => formatStatus(x.status)), sts.map((x) => x.count), "#d7912f");
 
   const renderChi = (obj) => `
     <div class="entity-grid" style="margin-top:0;">
-      <div class="entity-item"><div class="entity-label">χ² Statistic</div><div class="entity-val">${(obj.chi2_statistic ?? 0).toFixed(4)}</div></div>
+      <div class="entity-item"><div class="entity-label">Chi-Square (χ²)</div><div class="entity-val">${(obj.chi2_statistic ?? 0).toFixed(4)}</div></div>
       <div class="entity-item"><div class="entity-label">p-value</div><div class="entity-val">${(obj.p_value ?? 1).toFixed(6)}</div></div>
       <div class="entity-item"><div class="entity-label">Degrees of Freedom</div><div class="entity-val">${obj.degrees_of_freedom ?? 0}</div></div>
-      <div class="entity-item"><div class="entity-label">Cramér's V / Significant</div><div class="entity-val">${(obj.cramers_v ?? 0).toFixed(4)} · ${obj.is_significant ? "Yes" : "No"}</div></div>
+      <div class="entity-item"><div class="entity-label">Correlation (Cramér's V)</div><div class="entity-val">${(obj.cramers_v ?? 0).toFixed(4)} (${obj.is_significant ? "Significant" : "Independent"})</div></div>
     </div>`;
 
-  document.getElementById("scipy-cat-urg").innerHTML = renderChi(s.chi_square_category_vs_urgency || {});
+  document.getElementById("scipy-cat-urg").innerHTML = renderChi(chiCatUrg);
   document.getElementById("scipy-cat-stat").innerHTML = renderChi(s.chi_square_category_vs_status || {});
 
   const out = s.outliers || {};
   const fmtIds = (ids) => (ids || []).slice(0, 8).map((id) => `<span class="chat-ticket-link" onclick="jumpToTicket(${id})">#${id}</span>`).join(" ");
   document.getElementById("outlier-cards").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Sentiment Outliers</div><div class="kpi-val">${out.sentiment_outliers?.count ?? 0}</div><div class="kpi-sub">${fmtIds(out.sentiment_outliers?.ticket_ids) || "None"}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Priority Outliers</div><div class="kpi-val">${out.priority_outliers?.count ?? 0}</div><div class="kpi-sub">${fmtIds(out.priority_outliers?.ticket_ids) || "None"}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Text Length Outliers</div><div class="kpi-val">${out.length_outliers?.count ?? 0}</div><div class="kpi-sub">${fmtIds(out.length_outliers?.ticket_ids) || "None"}</div></div>
+    <div class="subpanel">
+      <div class="entity-label">Extreme Sentiment Outliers</div>
+      <div style="font-size:22px;font-weight:800;color:var(--navy);margin:4px 0;">${out.sentiment_outliers?.count ?? 0}</div>
+      <div style="font-size:12px;">${fmtIds(out.sentiment_outliers?.ticket_ids) || "None"}</div>
+    </div>
+    <div class="subpanel">
+      <div class="entity-label">Priority Score Outliers</div>
+      <div style="font-size:22px;font-weight:800;color:var(--navy);margin:4px 0;">${out.priority_outliers?.count ?? 0}</div>
+      <div style="font-size:12px;">${fmtIds(out.priority_outliers?.ticket_ids) || "None"}</div>
+    </div>
+    <div class="subpanel">
+      <div class="entity-label">Message Length Outliers</div>
+      <div style="font-size:22px;font-weight:800;color:var(--navy);margin:4px 0;">${out.length_outliers?.count ?? 0}</div>
+      <div style="font-size:12px;">${fmtIds(out.length_outliers?.ticket_ids) || "None"}</div>
+    </div>
   `;
 }
 
-/* ---------------- Agents & Workload ---------------- */
+/* ---------------- Team & Agents View ---------------- */
 
 async function loadAgentsView() {
   const res = await fetch("/api/agents");
   const data = await res.json();
   const agents = data.agents || [];
+  state.agents = agents;
 
-  renderChart("chart-agents", "bar", agents.map((a) => a.name), agents.map((a) => a.active_tickets || 0), "#162654");
+  if (typeof Chart !== "undefined") {
+    const el = document.getElementById("chart-agents");
+    if (el) {
+      if (state.charts["chart-agents"]) state.charts["chart-agents"].destroy();
+      state.charts["chart-agents"] = new Chart(el.getContext("2d"), {
+        type: "bar",
+        data: {
+          labels: agents.map((a) => a.name),
+          datasets: [
+            { label: "Active Queue", data: agents.map((a) => a.active_tickets || 0), backgroundColor: "#162654", borderRadius: 6 },
+            { label: "Resolved", data: agents.map((a) => a.resolved_tickets || 0), backgroundColor: "#1e6f50", borderRadius: 6 },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: "top", labels: { color: "#162654" } } },
+          scales: {
+            x: { ticks: { color: "#667085" }, grid: { color: "rgba(22, 38, 84, 0.05)" } },
+            y: { ticks: { color: "#667085" }, grid: { color: "rgba(22, 38, 84, 0.05)" } },
+          },
+        },
+      });
+    }
+  }
 
   document.getElementById("agents-tbody").innerHTML = agents.map((a) => `
     <tr>
-      <td><strong>${esc(a.name)}</strong><div style="font-size:11.5px;color:var(--muted);">${esc(a.email)}</div></td>
+      <td>
+        <div class="agent-row-cell">
+          <span class="avatar-badge">${esc(initials(a.name))}</span>
+          <div>
+            <strong>${esc(a.name)}</strong>
+            <div style="font-size:11.5px;color:var(--muted);">${esc(a.email)}</div>
+          </div>
+        </div>
+      </td>
       <td><span class="badge">${esc(a.department || "General")}</span></td>
       <td><strong style="color:var(--navy);">${a.active_tickets || 0}</strong></td>
-      <td>${a.resolved_tickets || 0}</td>
+      <td><span style="color:var(--forest);font-weight:700;">${a.resolved_tickets || 0}</span></td>
       <td>${a.total_tickets || 0}</td>
       <td>${Number(a.avg_active_priority || 0).toFixed(2)}</td>
-      <td><button class="btn btn-ghost btn-sm" onclick="filterByAgent(${a.agent_id})">View Queue</button></td>
+      <td style="text-align:right;"><button class="btn btn-ghost btn-sm" onclick="filterByAgent(${a.agent_id}, '${esc(a.name)}')">View Queue →</button></td>
     </tr>
   `).join("");
 }
 
-function filterByAgent(agentId) {
+function filterByAgent(agentId, agentName = "") {
   state.agentFilter = agentId;
+  state.agentFilterName = agentName;
   document.getElementById("filter-status").value = "active";
-  switchView("inbox", document.querySelector('.top-tab[data-view="inbox"]'));
-  loadTickets();
+  switchView("inbox");
 }
 
-/* ---------------- Keyboard Shortcuts ---------------- */
+/* ---------------- Keyboard Navigation & Sync ---------------- */
 
 document.addEventListener("keydown", (e) => {
   const tag = (e.target.tagName || "").toLowerCase();
@@ -564,13 +839,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/") {
     e.preventDefault();
     document.getElementById("global-search").focus();
-  } else if (e.key === "c") {
-    e.preventDefault();
-    openNewTicketModal();
-  } else if (e.key === "a") {
-    e.preventDefault();
-    toggleCopilot();
-  } else if (e.key === "j" || e.key === "k") {
+  } else if (state.currentView === "inbox" && (e.key === "j" || e.key === "k")) {
     if (!state.tickets.length) return;
     const idx = state.tickets.findIndex((t) => t.ticket_id === state.selectedTicketId);
     const nextIdx = e.key === "j" ? Math.min(state.tickets.length - 1, idx + 1) : Math.max(0, idx - 1);
@@ -579,11 +848,19 @@ document.addEventListener("keydown", (e) => {
 });
 
 async function refreshWorkspace() {
-  state.agentFilter = null;
-  await Promise.all([loadHealth(), loadTickets()]);
-  if (state.currentView === "analytics") loadAnalytics();
-  if (state.currentView === "agents") loadAgentsView();
-  showToast("Workspace synced");
+  await loadHealth();
+  if (state.currentView === "overview") await loadOverviewData();
+  if (state.currentView === "inbox") await loadTickets();
+  if (state.currentView === "analytics") await loadAnalytics();
+  if (state.currentView === "agents") await loadAgentsView();
+  showToast("Dashboard synced");
 }
 
-refreshWorkspace();
+window.addEventListener("resize", () => {
+  Object.values(state.charts).forEach((chart) => {
+    if (chart && typeof chart.resize === "function") chart.resize();
+  });
+});
+
+loadHealth();
+loadOverviewData();
