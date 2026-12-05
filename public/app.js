@@ -35,15 +35,8 @@ function switchView(viewName, btnEl) {
   document.querySelectorAll(".view-panel").forEach((v) => v.classList.remove("active"));
   document.getElementById("view-" + viewName).classList.add("active");
 
-  document.querySelectorAll(".nav-item[data-view]").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll(".top-tab[data-view]").forEach((b) => b.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
-
-  const titles = {
-    inbox: "Priority Triage Inbox",
-    analytics: "Analytics & SciPy Hypothesis Testing",
-    agents: "Support Agents & Workload Matrix",
-  };
-  document.getElementById("topbar-title").textContent = titles[viewName] || "Smart Triage";
 
   if (viewName === "analytics") loadAnalytics();
   if (viewName === "agents") loadAgentsView();
@@ -57,7 +50,7 @@ function applyQuickQueue(urgency, status) {
     const label = c.textContent.toLowerCase();
     c.classList.toggle("active", urgency === "All" ? label === "all" : label.includes(urgency));
   });
-  switchView("inbox", document.querySelector('.nav-item[data-view="inbox"]'));
+  switchView("inbox", document.querySelector('.top-tab[data-view="inbox"]'));
   loadTickets();
 }
 
@@ -71,8 +64,6 @@ async function loadHealth() {
     document.getElementById("h-total").textContent = (d.total_tickets ?? 0).toLocaleString();
     document.getElementById("h-ocr").textContent = d.ocr_available ? "Active" : "Standby";
     document.getElementById("pill-open").textContent = d.open_queue ?? 0;
-    document.getElementById("pill-crit").textContent = d.critical_open ?? 0;
-    document.getElementById("pill-resolved").textContent = d.resolved_tickets ?? 0;
     document.getElementById("pill-agents").textContent = d.active_agents ?? 0;
     const rOpen = document.getElementById("rib-open");
     if (rOpen) {
@@ -98,7 +89,7 @@ function debouncedSearch() {
   clearTimeout(state.searchTimer);
   state.searchTimer = setTimeout(() => {
     if (state.currentView !== "inbox") {
-      switchView("inbox", document.querySelector('.nav-item[data-view="inbox"]'));
+      switchView("inbox", document.querySelector('.top-tab[data-view="inbox"]'));
     }
     loadTickets();
   }, 220);
@@ -206,7 +197,7 @@ async function selectTicket(ticketId) {
   const ent = t.entities || {};
 
   const dupBanner = t.duplicate_of
-    ? `<div class="panel-card" style="border-color:#ddd6fe;background:#f5f3ff;color:#5b21b6;">
+    ? `<div class="panel-card" style="border-color:var(--gold);background:var(--gold-bg);color:var(--navy);">
          ⚠️ <strong>Duplicate Ticket:</strong> Linked to primary Ticket
          <span class="chat-ticket-link" onclick="jumpToTicket(${t.duplicate_of})">#${t.duplicate_of}</span>
        </div>`
@@ -345,7 +336,7 @@ async function jumpToTicket(ticketId) {
   document.getElementById("filter-status").value = "All";
   state.urgencyFilter = "All";
   document.querySelectorAll("#urgency-chips .chip").forEach((c, i) => c.classList.toggle("active", i === 0));
-  switchView("inbox", document.querySelector('.nav-item[data-view="inbox"]'));
+  switchView("inbox", document.querySelector('.top-tab[data-view="inbox"]'));
   await loadTickets(ticketId);
   selectTicket(ticketId);
 }
@@ -417,10 +408,10 @@ function toggleCopilot(forceState = null) {
 
 function formatBotMessage(text) {
   return esc(text)
-    .replace(/^###\s+(.+)$/gm, `<strong style="color:var(--accent);font-size:13.5px;">$1</strong>`)
+    .replace(/^###\s+(.+)$/gm, `<strong style="color:var(--navy);font-size:13.5px;">$1</strong>`)
     .replace(/\*\*(.+?)\*\*/g, `<strong>$1</strong>`)
     .replace(/\*(.+?)\*/g, `<em style="color:var(--muted);">$1</em>`)
-    .replace(/`([^`]+)`/g, `<code style="background:var(--surface-2);padding:1px 5px;border-radius:4px;color:var(--accent);font-size:12px;border:1px solid var(--border);">$1</code>`)
+    .replace(/`([^`]+)`/g, `<code style="background:var(--surface-2);padding:1px 5px;border-radius:4px;color:var(--navy);font-size:12px;border:1px solid var(--border);">$1</code>`)
     .replace(/#(\d{1,6})\b/g, `<span class="chat-ticket-link" onclick="jumpToTicket($1)">#$1</span>`);
 }
 
@@ -475,10 +466,10 @@ function renderChart(canvasId, type, labels, values, colors, horizontal = false)
       indexAxis: horizontal ? "y" : "x",
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: type === "doughnut", labels: { color: "#334155" } } },
+      plugins: { legend: { display: type === "doughnut", labels: { color: "#162654" } } },
       scales: type === "doughnut" ? {} : {
-        x: { ticks: { color: "#64748b" }, grid: { color: "rgba(15, 23, 42, 0.06)" } },
-        y: { ticks: { color: "#64748b" }, grid: { color: "rgba(15, 23, 42, 0.06)" } },
+        x: { ticks: { color: "#697082" }, grid: { color: "rgba(22, 38, 84, 0.06)" } },
+        y: { ticks: { color: "#697082" }, grid: { color: "rgba(22, 38, 84, 0.06)" } },
       },
     },
   });
@@ -499,19 +490,19 @@ async function loadAnalytics() {
   `;
 
   const cats = d.category || [];
-  renderChart("chart-category", "bar", cats.map((x) => x.category), cats.map((x) => x.count), "#4f46e5");
+  renderChart("chart-category", "bar", cats.map((x) => x.category), cats.map((x) => x.count), "#162654");
 
   const urgs = d.urgency || [];
-  const urgPalette = { critical: "#dc2626", high: "#ea580c", medium: "#eab308", low: "#16a34a" };
-  renderChart("chart-urgency", "doughnut", urgs.map((x) => x.urgency.toUpperCase()), urgs.map((x) => x.count), urgs.map((x) => urgPalette[x.urgency] || "#4f46e5"));
+  const urgPalette = { critical: "#a13520", high: "#d7912f", medium: "#162654", low: "#1e6f50" };
+  renderChart("chart-urgency", "doughnut", urgs.map((x) => x.urgency.toUpperCase()), urgs.map((x) => x.count), urgs.map((x) => urgPalette[x.urgency] || "#162654"));
 
   const byCatSent = sent.by_category || {};
   const sentLabels = Object.keys(byCatSent);
   const sentVals = sentLabels.map((k) => byCatSent[k]);
-  renderChart("chart-sentiment", "bar", sentLabels, sentVals, sentVals.map((v) => (v < 0 ? "#ef4444" : "#16a34a")), true);
+  renderChart("chart-sentiment", "bar", sentLabels, sentVals, sentVals.map((v) => (v < 0 ? "#a13520" : "#1e6f50")), true);
 
   const sts = d.status || [];
-  renderChart("chart-status", "bar", sts.map((x) => x.status), sts.map((x) => x.count), "#2563eb");
+  renderChart("chart-status", "bar", sts.map((x) => x.status), sts.map((x) => x.count), "#d7912f");
 
   const renderChi = (obj) => `
     <div class="entity-grid" style="margin-top:0;">
@@ -540,13 +531,13 @@ async function loadAgentsView() {
   const data = await res.json();
   const agents = data.agents || [];
 
-  renderChart("chart-agents", "bar", agents.map((a) => a.name), agents.map((a) => a.active_tickets || 0), "#4f46e5");
+  renderChart("chart-agents", "bar", agents.map((a) => a.name), agents.map((a) => a.active_tickets || 0), "#162654");
 
   document.getElementById("agents-tbody").innerHTML = agents.map((a) => `
     <tr>
       <td><strong>${esc(a.name)}</strong><div style="font-size:11.5px;color:var(--muted);">${esc(a.email)}</div></td>
       <td><span class="badge">${esc(a.department || "General")}</span></td>
-      <td><strong style="color:var(--accent);">${a.active_tickets || 0}</strong></td>
+      <td><strong style="color:var(--navy);">${a.active_tickets || 0}</strong></td>
       <td>${a.resolved_tickets || 0}</td>
       <td>${a.total_tickets || 0}</td>
       <td>${Number(a.avg_active_priority || 0).toFixed(2)}</td>
@@ -558,7 +549,7 @@ async function loadAgentsView() {
 function filterByAgent(agentId) {
   state.agentFilter = agentId;
   document.getElementById("filter-status").value = "active";
-  switchView("inbox", document.querySelector('.nav-item[data-view="inbox"]'));
+  switchView("inbox", document.querySelector('.top-tab[data-view="inbox"]'));
   loadTickets();
 }
 

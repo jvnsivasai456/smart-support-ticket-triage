@@ -9,6 +9,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 import pytest
 
+import api.deps as deps_mod
 import api.server as server_mod
 from db.crud import create_agent, create_category, create_ticket
 from db.database import initialise_database
@@ -53,27 +54,27 @@ def api_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     )
     conn.close()
 
-    monkeypatch.setattr(server_mod, "resolve_runtime_paths", lambda: (db_file, models_dir))
-    monkeypatch.setattr(server_mod, "_PIPELINE", None)
-    monkeypatch.setattr(server_mod, "_CHATBOT", None)
+    monkeypatch.setattr(deps_mod, "resolve_runtime_paths", lambda: (db_file, models_dir))
+    deps_mod.reset_runtime_caches()
 
     return TestClient(server_mod.app)
 
 
 class TestApiEndpoints:
     def test_static_spa_and_logo_served(self, api_client: TestClient) -> None:
-        """Root HTML, custom SVG logo, and favicon should return 200 OK."""
+        """Root HTML, custom brand PNG logo, favicon, and timing telemetry should return 200 OK."""
         res_html = api_client.get("/")
         assert res_html.status_code == 200
         assert "Smart Triage" in res_html.text
+        assert "X-Process-Time-Ms" in res_html.headers
 
-        res_logo = api_client.get("/logo.svg")
+        res_logo = api_client.get("/brand-logo.png")
         assert res_logo.status_code == 200
-        assert "<svg" in res_logo.text
+        assert res_logo.headers["content-type"].startswith("image/png")
 
-        res_fav = api_client.get("/favicon.svg")
+        res_fav = api_client.get("/favicon.png")
         assert res_fav.status_code == 200
-        assert "<svg" in res_fav.text
+        assert res_fav.headers["content-type"].startswith("image/png")
 
     def test_health_endpoint(self, api_client: TestClient) -> None:
         """GET /api/health should return system status and accurate counts."""

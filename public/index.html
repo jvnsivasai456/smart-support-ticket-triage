@@ -3,120 +3,108 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Triage — AI Customer Support Desk</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <title>Smart Triage — Heritage AI Support Routing Desk</title>
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
-  <div class="app-shell">
-    <!-- LEFT NAVIGATION RAIL -->
-    <aside class="nav-rail">
-      <div class="brand-wrap">
-        <img src="/logo.svg" alt="Smart Triage AI Support Desk" />
-      </div>
+  <div class="heritage-shell">
+    <!-- Top Heritage Brand Accent Bar (Navy -> Gold -> Terracotta) -->
+    <div class="lotus-accent-bar"></div>
 
-      <div>
-        <div class="nav-section-label">Workspace</div>
-        <div class="nav-list">
-          <button class="nav-item active" data-view="inbox" onclick="switchView('inbox', this)">
-            <span class="nav-left"><span>📥</span> Triage Inbox</span>
-            <span class="nav-pill" id="pill-open">-</span>
-          </button>
-          <button class="nav-item" data-view="analytics" onclick="switchView('analytics', this)">
-            <span class="nav-left"><span>📊</span> Analytics &amp; SciPy</span>
-          </button>
-          <button class="nav-item" data-view="agents" onclick="switchView('agents', this)">
-            <span class="nav-left"><span>👥</span> Agents &amp; Load</span>
-            <span class="nav-pill" id="pill-agents">-</span>
-          </button>
-          <a class="nav-item" href="/docs" target="_blank" style="text-decoration:none;">
-            <span class="nav-left"><span>⚡</span> REST API Docs</span>
-            <span class="nav-pill">↗</span>
-          </a>
+    <!-- TOP NAVIGATION HEADER -->
+    <header class="top-navbar">
+      <div class="brand-lockup" onclick="switchView('inbox', document.querySelector('.top-tab[data-view=inbox]'))">
+        <img src="/brand-logo.png" alt="Smart Triage Emblem" class="brand-logo-img" />
+        <div class="brand-text-wrap">
+          <h1>Smart Triage</h1>
+          <div class="brand-sub">AI Support Routing Desk</div>
         </div>
       </div>
 
-      <div>
-        <div class="nav-section-label">Quick Queues</div>
-        <div class="nav-list">
-          <button class="nav-item" onclick="applyQuickQueue('critical', 'active')">
-            <span class="nav-left"><span>🔴</span> Critical Queue</span>
-            <span class="nav-pill" id="pill-crit">-</span>
-          </button>
-          <button class="nav-item" onclick="applyQuickQueue('All', 'resolved_all')">
-            <span class="nav-left"><span>✅</span> Resolved Archive</span>
-            <span class="nav-pill" id="pill-resolved">-</span>
-          </button>
+      <nav class="top-nav-tabs">
+        <button class="top-tab active" data-view="inbox" onclick="switchView('inbox', this)">
+          <span>📥 Triage Desk</span>
+          <span class="tab-pill" id="pill-open">-</span>
+        </button>
+        <button class="top-tab" data-view="analytics" onclick="switchView('analytics', this)">
+          <span>📊 Analytics &amp; SciPy</span>
+        </button>
+        <button class="top-tab" data-view="agents" onclick="switchView('agents', this)">
+          <span>👥 Agent Dispatch</span>
+          <span class="tab-pill" id="pill-agents">-</span>
+        </button>
+        <a class="top-tab" href="/docs" target="_blank">
+          <span>⚡ API</span>
+        </a>
+      </nav>
+
+      <div class="top-right-controls">
+        <div class="search-wrap">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="global-search" placeholder="Search tickets, #order, email…" oninput="debouncedSearch()" />
+          <kbd class="search-kbd">/</kbd>
         </div>
+        <button class="btn btn-ghost" onclick="refreshWorkspace()" title="Refresh">🔄</button>
+        <button class="btn btn-gold" onclick="toggleCopilot()">💬 Copilot <kbd>a</kbd></button>
+        <button class="btn" onclick="openNewTicketModal()">+ Ingest <kbd>c</kbd></button>
       </div>
+    </header>
 
-      <div class="kbd-hints">
-        <span><kbd>j</kbd>/<kbd>k</kbd> Move</span>
-        <span><kbd>/</kbd> Search</span>
-        <span><kbd>c</kbd> New</span>
-        <span><kbd>a</kbd> AI Chat</span>
-      </div>
-
-      <div class="rail-health">
-        <div class="health-row">
-          <span><span class="status-dot"></span><strong>System Online</strong></span>
-          <span id="h-env" style="color:var(--accent);font-weight:700;">-</span>
-        </div>
-        <div class="health-row"><span style="color:var(--muted);">Total Tickets</span><strong id="h-total">-</strong></div>
-        <div class="health-row"><span style="color:var(--muted);">ML Engine</span><strong>TF-IDF + LR</strong></div>
-        <div class="health-row"><span style="color:var(--muted);">Vision OCR</span><strong id="h-ocr">-</strong></div>
-      </div>
-    </aside>
-
-    <!-- MAIN WORKSPACE -->
-    <div class="workspace">
-      <header class="topbar">
-        <div class="topbar-left">
-          <div class="topbar-title" id="topbar-title">Priority Triage Inbox</div>
-          <div class="search-wrap">
-            <span class="search-icon">🔍</span>
-            <input type="text" id="global-search" placeholder="Search subject, body, email, or #order…" oninput="debouncedSearch()" />
-            <kbd class="search-kbd">/</kbd>
-          </div>
-        </div>
-        <div class="topbar-actions">
-          <button class="btn btn-ghost" onclick="refreshWorkspace()">🔄 Refresh</button>
-          <button class="btn btn-ghost" onclick="toggleCopilot()">💬 AI Copilot <kbd>a</kbd></button>
-          <button class="btn" onclick="openNewTicketModal()">+ New Ticket <kbd>c</kbd></button>
-        </div>
-      </header>
-
-      <!-- VIEW 1: 3-PANE SPLIT INBOX -->
+    <!-- MAIN WORKSPACE BODY -->
+    <main class="workspace-body">
+      <!-- VIEW 1: ROUTING RIBBON + SPLIT TRIAGE DESK -->
       <section id="view-inbox" class="view-panel active">
-        <div class="inbox-kpi-ribbon">
-          <div class="ribbon-stat">
-            <span class="ribbon-label">📬 Open Queue</span>
-            <span class="ribbon-val" id="rib-open">-</span>
+        <div class="routing-ribbon">
+          <div class="route-card gold" onclick="applyQuickQueue('All', 'active')">
+            <div>
+              <div class="route-label">Open &amp; Active Queue</div>
+              <div class="route-val" id="rib-open">-</div>
+            </div>
+            <span style="font-size:20px;">📬</span>
           </div>
-          <div class="ribbon-stat">
-            <span class="ribbon-label">🔴 Critical SLA</span>
-            <span class="ribbon-val" style="color:var(--critical);" id="rib-crit">-</span>
+          <div class="route-card terra" onclick="applyQuickQueue('critical', 'active')">
+            <div>
+              <div class="route-label">Critical Priority SLA</div>
+              <div class="route-val" style="color:var(--terra);" id="rib-crit">-</div>
+            </div>
+            <span style="font-size:20px;">🎯</span>
           </div>
-          <div class="ribbon-stat">
-            <span class="ribbon-label">⚡ Mean Priority</span>
-            <span class="ribbon-val" style="color:var(--accent);" id="rib-prio">-</span>
+          <div class="route-card" onclick="applyQuickQueue('All', 'All')">
+            <div>
+              <div class="route-label">Mean Heap Score</div>
+              <div class="route-val" id="rib-prio">-</div>
+            </div>
+            <span style="font-size:20px;">⚡</span>
           </div>
-          <div class="ribbon-stat">
-            <span class="ribbon-label">✅ Resolved Total</span>
-            <span class="ribbon-val" style="color:var(--low);" id="rib-res">-</span>
+          <div class="route-card forest" onclick="applyQuickQueue('All', 'resolved_all')">
+            <div>
+              <div class="route-label">Resolved Archive</div>
+              <div class="route-val" style="color:var(--forest);" id="rib-res">-</div>
+            </div>
+            <span style="font-size:20px;">✅</span>
+          </div>
+          <div class="system-pill-box">
+            <div>
+              <div><span class="status-dot"></span><strong style="color:var(--navy);">Engine Online</strong></div>
+              <div style="font-size:11px;margin-top:2px;"><span id="h-total">-</span> tickets · OCR: <strong id="h-ocr">-</strong> · <span id="h-env">-</span></div>
+            </div>
           </div>
         </div>
 
-        <div class="inbox-grid">
-          <!-- Middle Pane: Priority-Ranked Ticket Feed -->
+        <div class="desk-grid">
+          <!-- Left Feed: Priority-Ranked Ticket Queue -->
           <div class="ticket-feed-pane">
             <div class="feed-controls">
               <div class="chip-row" id="urgency-chips">
                 <button class="chip active" onclick="setUrgencyFilter('All', this)">All</button>
                 <button class="chip" onclick="setUrgencyFilter('critical', this)">🔴 Critical</button>
                 <button class="chip" onclick="setUrgencyFilter('high', this)">🟠 High</button>
-                <button class="chip" onclick="setUrgencyFilter('medium', this)">🟡 Medium</button>
+                <button class="chip" onclick="setUrgencyFilter('medium', this)">🔵 Medium</button>
                 <button class="chip" onclick="setUrgencyFilter('low', this)">🟢 Low</button>
               </div>
               <div class="filter-selects">
@@ -143,12 +131,12 @@
             </div>
           </div>
 
-          <!-- Right Pane: Live Ticket Inspector & Actions -->
+          <!-- Right Inspector: Detailed Triage Dossier & Actions -->
           <div id="inspector-pane" class="inspector-pane">
             <div style="margin:auto;text-align:center;color:var(--muted);max-width:340px;">
-              <div style="font-size:36px;margin-bottom:8px;">📥</div>
-              <h3>Select a Ticket to Triage</h3>
-              <p style="margin-top:6px;">Click any ticket in the priority feed (or press <kbd>j</kbd>/<kbd>k</kbd>) to inspect extracted entities, sentiment polarity, and route it immediately.</p>
+              <img src="/brand-logo.png" alt="" style="width:72px;opacity:0.8;margin-bottom:10px;" />
+              <h3>Select a Ticket to Route</h3>
+              <p style="margin-top:6px;">Choose any ticket on the left (or press <kbd>j</kbd>/<kbd>k</kbd>) to inspect extracted entities, VADER sentiment, duplicates, and dispatch actions.</p>
             </div>
           </div>
         </div>
@@ -196,7 +184,7 @@
         </div>
       </section>
 
-      <!-- VIEW 3: AGENTS & WORKLOAD -->
+      <!-- VIEW 3: AGENTS & DISPATCH MATRIX -->
       <section id="view-agents" class="view-panel">
         <div class="view-scroll">
           <div class="panel-card" style="margin-bottom:20px;">
@@ -222,20 +210,23 @@
           </div>
         </div>
       </section>
-    </div>
+    </main>
   </div>
 
   <!-- SLIDE-OUT AI COPILOT DRAWER -->
   <aside id="copilot-drawer" class="copilot-drawer">
     <div class="drawer-header">
-      <div>
-        <strong style="font-size:15px;">💬 Triage AI Copilot</strong>
-        <div style="font-size:11.5px;color:var(--muted);">Natural language SQL &amp; queue assistant</div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="/brand-logo.png" alt="" style="width:28px;height:28px;background:#fff;border-radius:6px;padding:2px;" />
+        <div>
+          <strong style="font-size:15px;">Triage AI Copilot</strong>
+          <div style="font-size:11px;color:#fcd38d;">Natural language SQL &amp; queue assistant</div>
+        </div>
       </div>
-      <button class="btn btn-ghost btn-sm" onclick="toggleCopilot(false)">✕ Close</button>
+      <button class="btn btn-sm btn-gold" onclick="toggleCopilot(false)">✕ Close</button>
     </div>
     <div id="copilot-messages" class="drawer-body">
-      <div class="chat-bubble bot">👋 Hi! Ask me anything about the ticket queue—for example: <strong>"Show urgent billing tickets this week"</strong> or <strong>"How many open technical tickets?"</strong></div>
+      <div class="chat-bubble bot">👋 Welcome to <strong>Smart Triage</strong>! Ask me anything about the queue—for example: <strong>"Show urgent billing tickets this week"</strong> or <strong>"How many open technical tickets?"</strong></div>
     </div>
     <div class="drawer-footer">
       <div class="chip-row">
@@ -255,31 +246,34 @@
   <div id="new-ticket-modal" class="modal-backdrop" onclick="if(event.target===this) closeNewTicketModal()">
     <div class="modal-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-        <div>
-          <h2 style="font-size:17px;">⚡ Ingest &amp; Live Triage Ticket</h2>
-          <p style="font-size:12px;color:var(--muted);">Runs OpenCV OCR → NLTK Entities &amp; Sentiment → ML Classifiers → Cosine Deduplication → Priority Heap</p>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <img src="/brand-logo.png" alt="" style="width:36px;height:36px;" />
+          <div>
+            <h2 style="font-size:17px;color:var(--navy);">Ingest &amp; Live Triage Ticket</h2>
+            <p style="font-size:12px;color:var(--muted);">OpenCV OCR → NLTK Entities &amp; Sentiment → ML Classifiers → Cosine Dedupe → Heap Dispatch</p>
+          </div>
         </div>
         <button class="btn btn-ghost btn-sm" onclick="closeNewTicketModal()">✕</button>
       </div>
 
       <form id="triage-form" onsubmit="submitNewTicket(event)" style="display:flex;flex-direction:column;gap:12px;">
         <div>
-          <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Subject Line *</label>
+          <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;font-weight:600;">Subject Line *</label>
           <input type="text" id="nt-subject" required placeholder="e.g. Urgent: Payment failed on order #98412" />
         </div>
         <div class="filter-selects">
           <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Customer Email</label>
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;font-weight:600;">Customer Email</label>
             <input type="email" id="nt-email" placeholder="customer@company.com" />
           </div>
           <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Order Reference</label>
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;font-weight:600;">Order Reference</label>
             <input type="text" id="nt-order" placeholder="#98412" />
           </div>
         </div>
         <div class="filter-selects">
           <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Category</label>
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;font-weight:600;">Category</label>
             <select id="nt-category">
               <option value="Auto-Detect (ML)">Auto-Detect (ML Classifier)</option>
               <option value="Billing">Billing</option>
@@ -292,7 +286,7 @@
             </select>
           </div>
           <div>
-            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Urgency</label>
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;font-weight:600;">Urgency</label>
             <select id="nt-urgency">
               <option value="Auto-Detect (ML)">Auto-Detect (ML Classifier)</option>
               <option value="low">low</option>
@@ -303,11 +297,11 @@
           </div>
         </div>
         <div>
-          <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Message Body *</label>
+          <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;font-weight:600;">Message Body *</label>
           <textarea id="nt-body" rows="4" required placeholder="Describe the customer issue in full…"></textarea>
         </div>
         <div>
-          <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Screenshot Attachment (Optional — OpenCV + Tesseract OCR)</label>
+          <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;font-weight:600;">Screenshot Attachment (Optional — OpenCV + Tesseract OCR)</label>
           <label class="dropzone" for="nt-file" id="nt-drop-label">
             📷 Click to attach a PNG/JPG error screenshot for automated OCR entity extraction
           </label>
@@ -315,7 +309,7 @@
         </div>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">
           <button type="button" class="btn btn-ghost" onclick="closeNewTicketModal()">Cancel</button>
-          <button type="submit" class="btn" id="nt-submit-btn">⚡ Run Live Triage</button>
+          <button type="submit" class="btn btn-gold" id="nt-submit-btn">⚡ Run Live Triage</button>
         </div>
       </form>
     </div>
