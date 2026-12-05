@@ -408,7 +408,12 @@ function toggleCopilot(forceState = null) {
 }
 
 function formatBotMessage(text) {
-  return esc(text).replace(/#(\d{1,6})\b/g, `<span class="chat-ticket-link" onclick="jumpToTicket($1)">#$1</span>`);
+  return esc(text)
+    .replace(/^###\s+(.+)$/gm, `<strong style="color:var(--accent);font-size:13.5px;">$1</strong>`)
+    .replace(/\*\*(.+?)\*\*/g, `<strong>$1</strong>`)
+    .replace(/\*(.+?)\*/g, `<em style="color:var(--muted);">$1</em>`)
+    .replace(/`([^`]+)`/g, `<code style="background:var(--bg);padding:1px 5px;border-radius:4px;color:var(--accent);font-size:12px;">$1</code>`)
+    .replace(/#(\d{1,6})\b/g, `<span class="chat-ticket-link" onclick="jumpToTicket($1)">#$1</span>`);
 }
 
 function submitCopilotForm(e) {
