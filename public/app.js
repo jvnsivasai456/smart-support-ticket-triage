@@ -74,6 +74,12 @@ async function loadHealth() {
     document.getElementById("pill-crit").textContent = d.critical_open ?? 0;
     document.getElementById("pill-resolved").textContent = d.resolved_tickets ?? 0;
     document.getElementById("pill-agents").textContent = d.active_agents ?? 0;
+    const rOpen = document.getElementById("rib-open");
+    if (rOpen) {
+      rOpen.textContent = (d.open_queue ?? 0).toLocaleString();
+      document.getElementById("rib-crit").textContent = (d.critical_open ?? 0).toLocaleString();
+      document.getElementById("rib-res").textContent = (d.resolved_tickets ?? 0).toLocaleString();
+    }
   } catch (err) {
     console.error("Health error:", err);
   }
@@ -131,6 +137,8 @@ async function loadTickets(selectId = null) {
 
   document.getElementById("feed-count").textContent = `${data.metrics.total_matches} matching tickets`;
   document.getElementById("feed-mean-prio").textContent = `Mean Score: ${data.metrics.mean_priority.toFixed(2)}`;
+  const rPrio = document.getElementById("rib-prio");
+  if (rPrio) rPrio.textContent = data.metrics.mean_priority.toFixed(2);
 
   renderFeed();
 
@@ -198,7 +206,7 @@ async function selectTicket(ticketId) {
   const ent = t.entities || {};
 
   const dupBanner = t.duplicate_of
-    ? `<div class="panel-card" style="border-color:rgba(167,139,250,0.45);background:rgba(167,139,250,0.08);margin-bottom:14px;">
+    ? `<div class="panel-card" style="border-color:#ddd6fe;background:#f5f3ff;color:#5b21b6;">
          ⚠️ <strong>Duplicate Ticket:</strong> Linked to primary Ticket
          <span class="chat-ticket-link" onclick="jumpToTicket(${t.duplicate_of})">#${t.duplicate_of}</span>
        </div>`
@@ -412,7 +420,7 @@ function formatBotMessage(text) {
     .replace(/^###\s+(.+)$/gm, `<strong style="color:var(--accent);font-size:13.5px;">$1</strong>`)
     .replace(/\*\*(.+?)\*\*/g, `<strong>$1</strong>`)
     .replace(/\*(.+?)\*/g, `<em style="color:var(--muted);">$1</em>`)
-    .replace(/`([^`]+)`/g, `<code style="background:var(--bg);padding:1px 5px;border-radius:4px;color:var(--accent);font-size:12px;">$1</code>`)
+    .replace(/`([^`]+)`/g, `<code style="background:var(--surface-2);padding:1px 5px;border-radius:4px;color:var(--accent);font-size:12px;border:1px solid var(--border);">$1</code>`)
     .replace(/#(\d{1,6})\b/g, `<span class="chat-ticket-link" onclick="jumpToTicket($1)">#$1</span>`);
 }
 
@@ -458,7 +466,7 @@ function renderChart(canvasId, type, labels, values, colors, horizontal = false)
       datasets: [{
         data: values,
         backgroundColor: colors,
-        borderColor: "rgba(15, 22, 36, 0.8)",
+        borderColor: "#ffffff",
         borderWidth: type === "doughnut" ? 2 : 0,
         borderRadius: type === "bar" ? 6 : 0,
       }],
@@ -467,10 +475,10 @@ function renderChart(canvasId, type, labels, values, colors, horizontal = false)
       indexAxis: horizontal ? "y" : "x",
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: type === "doughnut", labels: { color: "#cbd5e1" } } },
+      plugins: { legend: { display: type === "doughnut", labels: { color: "#334155" } } },
       scales: type === "doughnut" ? {} : {
-        x: { ticks: { color: "#8b9bb4" }, grid: { color: "rgba(255,255,255,0.05)" } },
-        y: { ticks: { color: "#8b9bb4" }, grid: { color: "rgba(255,255,255,0.05)" } },
+        x: { ticks: { color: "#64748b" }, grid: { color: "rgba(15, 23, 42, 0.06)" } },
+        y: { ticks: { color: "#64748b" }, grid: { color: "rgba(15, 23, 42, 0.06)" } },
       },
     },
   });
@@ -491,19 +499,19 @@ async function loadAnalytics() {
   `;
 
   const cats = d.category || [];
-  renderChart("chart-category", "bar", cats.map((x) => x.category), cats.map((x) => x.count), "#38bdf8");
+  renderChart("chart-category", "bar", cats.map((x) => x.category), cats.map((x) => x.count), "#4f46e5");
 
   const urgs = d.urgency || [];
-  const urgPalette = { critical: "#ef4444", high: "#f97316", medium: "#eab308", low: "#22c55e" };
-  renderChart("chart-urgency", "doughnut", urgs.map((x) => x.urgency.toUpperCase()), urgs.map((x) => x.count), urgs.map((x) => urgPalette[x.urgency] || "#38bdf8"));
+  const urgPalette = { critical: "#dc2626", high: "#ea580c", medium: "#eab308", low: "#16a34a" };
+  renderChart("chart-urgency", "doughnut", urgs.map((x) => x.urgency.toUpperCase()), urgs.map((x) => x.count), urgs.map((x) => urgPalette[x.urgency] || "#4f46e5"));
 
   const byCatSent = sent.by_category || {};
   const sentLabels = Object.keys(byCatSent);
   const sentVals = sentLabels.map((k) => byCatSent[k]);
-  renderChart("chart-sentiment", "bar", sentLabels, sentVals, sentVals.map((v) => (v < 0 ? "#ef4444" : "#22c55e")), true);
+  renderChart("chart-sentiment", "bar", sentLabels, sentVals, sentVals.map((v) => (v < 0 ? "#ef4444" : "#16a34a")), true);
 
   const sts = d.status || [];
-  renderChart("chart-status", "bar", sts.map((x) => x.status), sts.map((x) => x.count), "#a78bfa");
+  renderChart("chart-status", "bar", sts.map((x) => x.status), sts.map((x) => x.count), "#2563eb");
 
   const renderChi = (obj) => `
     <div class="entity-grid" style="margin-top:0;">
@@ -532,7 +540,7 @@ async function loadAgentsView() {
   const data = await res.json();
   const agents = data.agents || [];
 
-  renderChart("chart-agents", "bar", agents.map((a) => a.name), agents.map((a) => a.active_tickets || 0), "#38bdf8");
+  renderChart("chart-agents", "bar", agents.map((a) => a.name), agents.map((a) => a.active_tickets || 0), "#4f46e5");
 
   document.getElementById("agents-tbody").innerHTML = agents.map((a) => `
     <tr>

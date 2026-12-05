@@ -1,20 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 48" fill="none">
   <defs>
-    <linearGradient id="logoBg" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0F172A"/>
-      <stop offset="100%" stop-color="#0B1120"/>
-    </linearGradient>
-    <linearGradient id="logoCyan" x1="10" y1="8" x2="38" y2="40" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#0EA5E9"/>
+    <linearGradient id="logoIndigo" x1="2" y1="2" x2="46" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5"/>
+      <stop offset="100%" stop-color="#2563EB"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="44" height="44" rx="11" fill="url(#logoBg)" stroke="#1E293B" stroke-width="1.5"/>
-  <path d="M11 16C11 14.3431 12.3431 13 14 13H30C31.6569 13 33 14.3431 33 16V20.5C31.3431 20.5 30 21.8431 30 23.5C30 25.1569 31.3431 26.5 33 26.5V32C33 33.6569 31.6569 35 30 35H14C12.3431 35 11 33.6569 11 32V26.5C12.6569 26.5 14 25.1569 14 23.5C14 21.8431 12.6569 20.5 11 20.5V16Z" fill="#111827" stroke="url(#logoCyan)" stroke-width="2"/>
-  <rect x="16" y="18.2" width="12" height="2.4" rx="1.2" fill="#EF4444"/>
-  <rect x="16" y="22.6" width="9" height="2.4" rx="1.2" fill="#F97316"/>
-  <rect x="16" y="27" width="6.5" height="2.4" rx="1.2" fill="#22C55E"/>
-  <path d="M35.5 8.5L29.5 17.5H34.5L32.5 24.5L40 14.5H35L35.5 8.5Z" fill="#38BDF8" stroke="#0B1120" stroke-width="1" stroke-linejoin="round"/>
-  <text x="58" y="24" fill="#F8FAFC" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="16" font-weight="700" letter-spacing="-0.3">Smart Triage</text>
-  <text x="58" y="38" fill="#38BDF8" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10.5" font-weight="600" letter-spacing="0.8">AI SUPPORT DESK</text>
+  <rect x="2" y="2" width="44" height="44" rx="12" fill="url(#logoIndigo)"/>
+  <path d="M11 16.5C11 14.8431 12.3431 13.5 14 13.5H30C31.6569 13.5 33 14.8431 33 16.5V20.8C31.3431 20.8 30 22.1431 30 23.8C30 25.4569 31.3431 26.8 33 26.8V32C33 33.6569 31.6569 35 30 35H14C12.3431 35 11 33.6569 11 32V26.8C12.6569 26.8 14 25.4569 14 23.8C14 22.1431 12.6569 20.8 11 20.8V16.5Z" fill="#FFFFFF"/>
+  <rect x="16" y="18.6" width="11.5" height="2.4" rx="1.2" fill="#EF4444"/>
+  <rect x="16" y="22.9" width="8.5" height="2.4" rx="1.2" fill="#F97316"/>
+  <rect x="16" y="27.2" width="6" height="2.4" rx="1.2" fill="#22C55E"/>
+  <path d="M35.5 8.5L29.5 17.5H34.5L32.5 24.5L40 14.5H35L35.5 8.5Z" fill="#FACC15" stroke="#4F46E5" stroke-width="1.2" stroke-linejoin="round"/>
+  <text x="58" y="23" fill="#0F172A" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="16" font-weight="800" letter-spacing="-0.3">Smart Triage</text>
+  <text x="58" y="37.5" fill="#4F46E5" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.8">AI SUPPORT DESK</text>
 </svg>

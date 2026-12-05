@@ -1,21 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="bgGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0F172A"/>
-      <stop offset="100%" stop-color="#0B1120"/>
-    </linearGradient>
-    <linearGradient id="cyanGrad" x1="16" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#0EA5E9"/>
+    <linearGradient id="indigoGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5"/>
+      <stop offset="100%" stop-color="#2563EB"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="url(#bgGrad)" stroke="#1E293B" stroke-width="2"/>
-  <!-- Stylized support ticket stub with side notches -->
-  <path d="M14 21C14 18.7909 15.7909 17 18 17H40C42.2091 17 44 18.7909 44 21V27C41.7909 27 40 28.7909 40 31C40 33.2091 41.7909 35 44 35V43C44 45.2091 42.2091 47 40 47H18C15.7909 47 14 45.2091 14 43V35C16.2091 35 18 33.2091 18 31C18 28.7909 16.2091 27 14 27V21Z" fill="#111827" stroke="url(#cyanGrad)" stroke-width="2.5"/>
-  <!-- Three sorted priority bars -->
-  <rect x="21" y="24" width="16" height="3.2" rx="1.6" fill="#EF4444"/>
-  <rect x="21" y="30" width="12" height="3.2" rx="1.6" fill="#F97316"/>
-  <rect x="21" y="36" width="9" height="3.2" rx="1.6" fill="#22C55E"/>
-  <!-- AI Lightning Spark -->
-  <path d="M47.5 11L39.5 23H46L43.5 32L53.5 19H46.8L47.5 11Z" fill="#38BDF8" stroke="#0B1120" stroke-width="1.2" stroke-linejoin="round"/>
+  <rect width="64" height="64" rx="15" fill="url(#indigoGrad)"/>
+  <path d="M14 22C14 19.7909 15.7909 18 18 18H40C42.2091 18 44 19.7909 44 22V27.5C41.7909 27.5 40 29.2909 40 31.5C40 33.7091 41.7909 35.5 44 35.5V43C44 45.2091 42.2091 47 40 47H18C15.7909 47 14 45.2091 14 43V35.5C16.2091 35.5 18 33.7091 18 31.5C18 29.2909 16.2091 27.5 14 27.5V22Z" fill="#FFFFFF"/>
+  <rect x="21" y="25" width="15" height="3.2" rx="1.6" fill="#EF4444"/>
+  <rect x="21" y="30.8" width="11" height="3.2" rx="1.6" fill="#F97316"/>
+  <rect x="21" y="36.6" width="8" height="3.2" rx="1.6" fill="#22C55E"/>
+  <path d="M48 11L40 23H46.5L44 32L54 19H47.3L48 11Z" fill="#FACC15" stroke="#4F46E5" stroke-width="1.4" stroke-linejoin="round"/>
 </svg>

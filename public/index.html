@@ -89,6 +89,25 @@
 
       <!-- VIEW 1: 3-PANE SPLIT INBOX -->
       <section id="view-inbox" class="view-panel active">
+        <div class="inbox-kpi-ribbon">
+          <div class="ribbon-stat">
+            <span class="ribbon-label">📬 Open Queue</span>
+            <span class="ribbon-val" id="rib-open">-</span>
+          </div>
+          <div class="ribbon-stat">
+            <span class="ribbon-label">🔴 Critical SLA</span>
+            <span class="ribbon-val" style="color:var(--critical);" id="rib-crit">-</span>
+          </div>
+          <div class="ribbon-stat">
+            <span class="ribbon-label">⚡ Mean Priority</span>
+            <span class="ribbon-val" style="color:var(--accent);" id="rib-prio">-</span>
+          </div>
+          <div class="ribbon-stat">
+            <span class="ribbon-label">✅ Resolved Total</span>
+            <span class="ribbon-val" style="color:var(--low);" id="rib-res">-</span>
+          </div>
+        </div>
+
         <div class="inbox-grid">
           <!-- Middle Pane: Priority-Ranked Ticket Feed -->
           <div class="ticket-feed-pane">
