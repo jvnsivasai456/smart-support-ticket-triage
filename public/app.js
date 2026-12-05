@@ -22,7 +22,9 @@ const VIEW_META = {
 const state = {
   tickets: [],
   agents: [],
+  lastAgentsSummary: [],
   selectedTicketId: null,
+  selectedIds: new Set(),
   urgencyFilter: "All",
   overviewUrgency: "All",
   agentFilter: null,
@@ -75,11 +77,32 @@ function showToast(msg) {
   setTimeout(() => el.classList.remove("show"), 2600);
 }
 
+/* ---------------- Sidebar Collapse & Mobile Drawer ---------------- */
+
+function toggleDesktopSidebar() {
+  const sidebar = document.getElementById("app-sidebar");
+  sidebar.classList.toggle("collapsed");
+  setTimeout(() => {
+    Object.values(state.charts).forEach((chart) => {
+      if (chart && typeof chart.resize === "function") chart.resize();
+    });
+  }, 230);
+}
+
+function toggleMobileSidebar(forceOpen = null) {
+  const sidebar = document.getElementById("app-sidebar");
+  const backdrop = document.getElementById("sidebar-backdrop");
+  const open = forceOpen !== null ? forceOpen : !sidebar.classList.contains("open");
+  sidebar.classList.toggle("open", open);
+  backdrop.classList.toggle("open", open);
+}
+
 /* ---------------- Navigation & Views ---------------- */
 
 function switchView(viewName) {
   if (!VIEW_META[viewName]) viewName = "overview";
   state.currentView = viewName;
+  toggleMobileSidebar(false);
 
   document.querySelectorAll(".view-panel").forEach((v) => v.classList.remove("active"));
   document.getElementById("view-" + viewName).classList.add("active");
@@ -199,7 +222,8 @@ async function loadOverviewChartsAndTeam() {
       cats.map((x) => x.category),
       cats.map((x) => x.count),
       "#162654",
-      true
+      true,
+      (label) => drillDownFilter({ category: label })
     );
 
     const agents = agData.agents || [];
@@ -250,9 +274,19 @@ function syncFilterChipsAndReset() {
 
   const cat = document.getElementById("filter-category").value;
   const st = document.getElementById("filter-status").value;
+  const sort = document.getElementById("filter-sort").value;
   const search = document.getElementById("global-search").value.trim();
-  const hasFilters = state.urgencyFilter !== "All" || cat !== "All" || st !== "active" || Boolean(search) || Boolean(state.agentFilter);
+  const hasFilters = state.urgencyFilter !== "All" || cat !== "All" || st !== "active" || sort !== "priority" || Boolean(search) || Boolean(state.agentFilter);
   document.getElementById("reset-filters-btn").style.display = hasFilters ? "inline-flex" : "none";
+}
+
+function drillDownFilter({ category = null, urgency = null, status = null }) {
+  if (category) document.getElementById("filter-category").value = category;
+  if (urgency) state.urgencyFilter = urgency;
+  if (status) document.getElementById("filter-status").value = status;
+  state.agentFilter = null;
+  state.agentFilterName = "";
+  switchView("inbox");
 }
 
 function setUrgencyFilter(urg, btn) {
@@ -274,6 +308,7 @@ function resetAllFilters() {
   state.agentFilterName = "";
   document.getElementById("filter-category").value = "All";
   document.getElementById("filter-status").value = "active";
+  document.getElementById("filter-sort").value = "priority";
   document.getElementById("global-search").value = "";
   loadTickets();
 }
@@ -294,12 +329,14 @@ async function loadTickets(selectId = null) {
 
   const cat = document.getElementById("filter-category").value;
   const st = document.getElementById("filter-status").value;
+  const sort = document.getElementById("filter-sort").value;
   const search = document.getElementById("global-search").value.trim();
 
   const params = new URLSearchParams({
     category: cat,
     urgency: state.urgencyFilter,
     status: st,
+    sort,
     limit: "80",
   });
   if (search) params.set("search", search);
@@ -310,6 +347,7 @@ async function loadTickets(selectId = null) {
 
   state.tickets = data.tickets || [];
   state.agents = data.agents || [];
+  state.selectedIds.clear();
 
   const catSelect = document.getElementById("filter-category");
   if (catSelect.options.length === 1 && data.categories) {
@@ -318,6 +356,16 @@ async function loadTickets(selectId = null) {
       opt.value = c;
       opt.textContent = c;
       catSelect.appendChild(opt);
+    });
+  }
+
+  const bulkAgentSel = document.getElementById("bulk-agent-select");
+  if (bulkAgentSel && bulkAgentSel.options.length === 1 && state.agents.length) {
+    state.agents.forEach((a) => {
+      const opt = document.createElement("option");
+      opt.value = String(a.agent_id);
+      opt.textContent = a.name;
+      bulkAgentSel.appendChild(opt);
     });
   }
 
@@ -347,27 +395,145 @@ function renderFeed() {
   const feedEl = document.getElementById("feed-list");
   if (!state.tickets.length) {
     feedEl.innerHTML = `<div class="empty-cell">No tickets match the selected filters.</div>`;
+    syncBulkBar();
     return;
   }
 
   feedEl.innerHTML = state.tickets.map((t) => {
     const selected = t.ticket_id === state.selectedTicketId ? "selected" : "";
+    const checked = state.selectedIds.has(t.ticket_id) ? "checked" : "";
     const dupBadge = t.duplicate_of ? `<span class="badge b-dup">Duplicate #${t.duplicate_of}</span>` : "";
     return `
       <div class="feed-item urg-${esc(t.urgency)} ${selected}" data-id="${t.ticket_id}" onclick="selectTicket(${t.ticket_id})">
-        <div class="feed-item-top">
-          <span>#${t.ticket_id} · ${esc(t.category_name || "General")}</span>
-          <span>${esc(t.agent_name || "Unassigned")}</span>
-        </div>
-        <div class="feed-item-title">${esc(t.subject)}</div>
-        <div class="feed-item-badges">
-          <span class="badge b-${esc(t.urgency)}">${esc(t.urgency)}</span>
-          <span class="badge b-status-${esc(t.status)}">${esc(formatStatus(t.status))}</span>
-          ${dupBadge}
+        <input type="checkbox" class="feed-check" ${checked} aria-label="Select ticket #${t.ticket_id}" onclick="event.stopPropagation(); toggleSelectTicket(${t.ticket_id}, this.checked)" />
+        <div class="feed-item-main">
+          <div class="feed-item-top">
+            <span>#${t.ticket_id} · ${esc(t.category_name || "General")}</span>
+            <span>${esc(t.agent_name || "Unassigned")}</span>
+          </div>
+          <div class="feed-item-title">${esc(t.subject)}</div>
+          <div class="feed-item-badges">
+            <span class="badge b-${esc(t.urgency)}">${esc(t.urgency)}</span>
+            <span class="badge b-status-${esc(t.status)}">${esc(formatStatus(t.status))}</span>
+            ${dupBadge}
+          </div>
         </div>
       </div>
     `;
   }).join("");
+  syncBulkBar();
+}
+
+function toggleSelectTicket(ticketId, isChecked) {
+  if (isChecked) state.selectedIds.add(ticketId);
+  else state.selectedIds.delete(ticketId);
+  syncBulkBar();
+}
+
+function toggleSelectAllVisible(isChecked) {
+  state.selectedIds.clear();
+  if (isChecked) {
+    state.tickets.forEach((t) => state.selectedIds.add(t.ticket_id));
+  }
+  document.querySelectorAll(".feed-check").forEach((cb) => {
+    cb.checked = isChecked;
+  });
+  syncBulkBar();
+}
+
+function clearBulkSelection() {
+  toggleSelectAllVisible(false);
+}
+
+function syncBulkBar() {
+  const count = state.selectedIds.size;
+  const label = document.getElementById("bulk-count-label");
+  const actions = document.getElementById("bulk-actions");
+  const allBox = document.getElementById("select-all-visible");
+  if (!label || !actions || !allBox) return;
+
+  label.textContent = count > 0 ? `${count} selected` : "Select";
+  actions.style.display = count > 0 ? "flex" : "none";
+  allBox.checked = count > 0 && count === state.tickets.length;
+}
+
+async function runBulkUpdate(payload, successMsg) {
+  const ticket_ids = Array.from(state.selectedIds);
+  if (!ticket_ids.length) return;
+  const res = await fetch("/api/tickets/bulk", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ticket_ids, ...payload }),
+  });
+  if (res.ok) {
+    const out = await res.json();
+    showToast(`${out.updated_count} ticket(s) ${successMsg}`);
+    clearBulkSelection();
+    await Promise.all([loadHealth(), loadTickets(state.selectedTicketId)]);
+  } else {
+    showToast("Bulk update failed");
+  }
+}
+
+async function bulkResolveSelected() {
+  await runBulkUpdate({ status: "resolved" }, "marked resolved");
+}
+
+async function bulkAssignAgent(agentVal) {
+  if (!agentVal) return;
+  await runBulkUpdate({ assigned_agent: Number(agentVal) }, "reassigned");
+  document.getElementById("bulk-agent-select").value = "";
+}
+
+/* ---------------- CSV Exports ---------------- */
+
+function csvEscape(val) {
+  const s = String(val ?? "");
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+function downloadCsv(filename, headers, rows) {
+  const lines = [headers.map(csvEscape).join(","), ...rows.map((r) => r.map(csvEscape).join(","))];
+  const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function exportTicketsCsv() {
+  if (!state.tickets.length) {
+    showToast("No tickets to export");
+    return;
+  }
+  const headers = ["Ticket ID", "Subject", "Category", "Urgency", "Status", "Priority Score", "Sentiment Score", "Assignee", "Order ID", "Customer Email", "Created At"];
+  const rows = state.tickets.map((t) => [
+    t.ticket_id, t.subject, t.category_name || "", t.urgency, t.status,
+    t.priority_score, t.sentiment_score, t.agent_name || "Unassigned",
+    t.order_id || "", t.customer_email || "", t.created_at || "",
+  ]);
+  downloadCsv("smart_triage_tickets.csv", headers, rows);
+  showToast(`Exported ${rows.length} tickets to CSV`);
+}
+
+function exportAgentsCsv() {
+  const agents = state.lastAgentsSummary || [];
+  if (!agents.length) {
+    showToast("No team records to export");
+    return;
+  }
+  const headers = ["Agent ID", "Name", "Email", "Department", "Active Queue", "Resolved", "Total Assigned", "Avg Active Priority"];
+  const rows = agents.map((a) => [
+    a.agent_id, a.name, a.email, a.department || "General",
+    a.active_tickets || 0, a.resolved_tickets || 0, a.total_tickets || 0,
+    Number(a.avg_active_priority || 0).toFixed(2),
+  ]);
+  downloadCsv("smart_triage_team_workload.csv", headers, rows);
+  showToast(`Exported ${rows.length} agents to CSV`);
 }
 
 async function selectTicket(ticketId) {
@@ -655,12 +821,13 @@ async function sendCopilotQuery(query) {
 
 /* ---------------- Analytics & Charts ---------------- */
 
-function renderChart(canvasId, type, labels, values, colors, horizontal = false) {
+function renderChart(canvasId, type, labels, values, colors, horizontal = false, onBarClick = null) {
   if (typeof Chart === "undefined") return;
   const el = document.getElementById(canvasId);
   if (!el) return;
   if (state.charts[canvasId]) state.charts[canvasId].destroy();
   const ctx = el.getContext("2d");
+  el.style.cursor = onBarClick ? "pointer" : "default";
 
   state.charts[canvasId] = new Chart(ctx, {
     type,
@@ -679,6 +846,12 @@ function renderChart(canvasId, type, labels, values, colors, horizontal = false)
       responsive: true,
       maintainAspectRatio: false,
       layout: { padding: { right: 14, left: 4 } },
+      onClick: (evt, elements) => {
+        if (onBarClick && elements && elements.length > 0) {
+          const idx = elements[0].index;
+          onBarClick(labels[idx], idx);
+        }
+      },
       plugins: { legend: { display: type === "doughnut", position: "bottom", labels: { color: "#162654", padding: 14 } } },
       scales: type === "doughnut" ? {} : {
         x: { ticks: { color: "#667085" }, grid: { color: "rgba(22, 38, 84, 0.05)" } },
@@ -720,19 +893,19 @@ async function loadAnalytics() {
   `;
 
   const cats = d.category || [];
-  renderChart("chart-category", "bar", cats.map((x) => x.category), cats.map((x) => x.count), "#162654");
+  renderChart("chart-category", "bar", cats.map((x) => x.category), cats.map((x) => x.count), "#162654", false, (label) => drillDownFilter({ category: label }));
 
   const urgs = d.urgency || [];
   const urgPalette = { critical: "#a13520", high: "#d7912f", medium: "#162654", low: "#1e6f50" };
-  renderChart("chart-urgency", "doughnut", urgs.map((x) => x.urgency.toUpperCase()), urgs.map((x) => x.count), urgs.map((x) => urgPalette[x.urgency] || "#162654"));
+  renderChart("chart-urgency", "doughnut", urgs.map((x) => x.urgency.toUpperCase()), urgs.map((x) => x.count), urgs.map((x) => urgPalette[x.urgency] || "#162654"), false, (label) => drillDownFilter({ urgency: label.toLowerCase(), status: "All" }));
 
   const byCatSent = sent.by_category || {};
   const sentLabels = Object.keys(byCatSent);
   const sentVals = sentLabels.map((k) => byCatSent[k]);
-  renderChart("chart-sentiment", "bar", sentLabels, sentVals, sentVals.map((v) => (v < 0 ? "#a13520" : "#1e6f50")), true);
+  renderChart("chart-sentiment", "bar", sentLabels, sentVals, sentVals.map((v) => (v < 0 ? "#a13520" : "#1e6f50")), true, (label) => drillDownFilter({ category: label }));
 
   const sts = d.status || [];
-  renderChart("chart-status", "bar", sts.map((x) => formatStatus(x.status)), sts.map((x) => x.count), "#d7912f");
+  renderChart("chart-status", "bar", sts.map((x) => formatStatus(x.status)), sts.map((x) => x.count), "#d7912f", false, (_, idx) => drillDownFilter({ status: (sts[idx] && sts[idx].status) || "All" }));
 
   const renderChi = (obj) => `
     <div class="entity-grid" style="margin-top:0;">
@@ -773,6 +946,7 @@ async function loadAgentsView() {
   const data = await res.json();
   const agents = data.agents || [];
   state.agents = agents;
+  state.lastAgentsSummary = agents;
 
   if (typeof Chart !== "undefined") {
     const el = document.getElementById("chart-agents");

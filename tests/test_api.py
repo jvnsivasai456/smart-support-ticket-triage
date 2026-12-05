@@ -152,3 +152,20 @@ class TestApiEndpoints:
         analytics = analytics_res.json()
         assert analytics["statistics"]["total_tickets"] == 2
         assert len(analytics["distributions"]["category"]) == 2
+
+    def test_sort_and_bulk_ticket_update(self, api_client: TestClient) -> None:
+        """GET /api/tickets should support sort modes and POST /api/tickets/bulk should batch-update rows."""
+        sorted_res = api_client.get("/api/tickets?sort=sentiment")
+        assert sorted_res.status_code == 200
+        tickets = sorted_res.json()["tickets"]
+        assert len(tickets) == 2
+        assert tickets[0]["sentiment_score"] <= tickets[1]["sentiment_score"]
+
+        bulk_res = api_client.post(
+            "/api/tickets/bulk",
+            json={"ticket_ids": [1, 2], "status": "resolved"},
+        )
+        assert bulk_res.status_code == 200
+        assert bulk_res.json()["updated_count"] == 2
+        assert api_client.get("/api/tickets/1").json()["status"] == "resolved"
+        assert api_client.get("/api/tickets/2").json()["status"] == "resolved"

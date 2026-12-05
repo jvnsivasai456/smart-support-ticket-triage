@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=3" />
+  <link rel="stylesheet" href="/styles.css?v=4" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -17,14 +17,21 @@
     <div class="brand-accent-bar"></div>
 
     <div class="app-layout">
+      <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleMobileSidebar(false)"></div>
+
       <!-- CLEAN LEFT NAVIGATION SIDEBAR -->
-      <aside class="sidebar">
-        <div class="sidebar-brand" onclick="switchView('overview')">
-          <img src="/brand-logo.png" alt="Smart Triage Emblem" class="brand-logo" />
-          <div class="brand-copy">
-            <span class="brand-title">Smart Triage</span>
-            <span class="brand-subtitle">Support Operations</span>
+      <aside id="app-sidebar" class="sidebar">
+        <div class="sidebar-brand">
+          <div class="sidebar-brand-main" onclick="switchView('overview')">
+            <img src="/brand-logo.png" alt="Smart Triage Emblem" class="brand-logo" />
+            <div class="brand-copy">
+              <span class="brand-title">Smart Triage</span>
+              <span class="brand-subtitle">Support Operations</span>
+            </div>
           </div>
+          <button type="button" class="sidebar-toggle-btn" onclick="toggleDesktopSidebar()" title="Toggle sidebar" aria-label="Toggle sidebar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+          </button>
         </div>
 
         <div class="sidebar-section-label">Workspace</div>
@@ -75,9 +82,14 @@
       <div class="main-column">
         <!-- CLEAN TOP ACTION HEADER -->
         <header class="topbar">
-          <div class="topbar-title-group">
-            <h1 id="page-title">Dashboard Overview</h1>
-            <p id="page-subtitle">Support volume, SLA alerts, and routing status at a glance</p>
+          <div class="topbar-left">
+            <button type="button" id="mobile-nav-btn" class="btn btn-icon btn-ghost mobile-only-btn" onclick="toggleMobileSidebar()" aria-label="Open navigation menu">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+            </button>
+            <div class="topbar-title-group">
+              <h1 id="page-title">Dashboard Overview</h1>
+              <p id="page-subtitle">Support volume, SLA alerts, and routing status at a glance</p>
+            </div>
           </div>
 
           <div class="topbar-actions">
@@ -196,7 +208,7 @@
                     <div class="card-header">
                       <div>
                         <h2>Tickets by Category</h2>
-                        <p class="card-desc">Distribution across support areas</p>
+                        <p class="card-desc">Click any bar to filter queue</p>
                       </div>
                       <button class="btn-link" onclick="switchView('analytics')">Details →</button>
                     </div>
@@ -243,6 +255,12 @@
                   <option value="resolved_all">Resolved &amp; Closed</option>
                   <option value="All">All Statuses</option>
                 </select>
+                <select id="filter-sort" onchange="loadTickets()" aria-label="Sort tickets">
+                  <option value="priority">Sort: Priority</option>
+                  <option value="newest">Sort: Newest</option>
+                  <option value="oldest">Sort: Oldest</option>
+                  <option value="sentiment">Sort: Sentiment</option>
+                </select>
                 <span id="agent-filter-pill" class="filter-tag" style="display:none;">
                   <span id="agent-filter-label">Agent</span>
                   <button type="button" onclick="clearAgentFilter()" aria-label="Clear agent filter">×</button>
@@ -252,12 +270,29 @@
 
               <div class="toolbar-meta">
                 <span id="feed-count">0 tickets</span>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="exportTicketsCsv()" title="Export filtered tickets to CSV">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  <span>Export CSV</span>
+                </button>
               </div>
             </div>
 
             <div class="desk-grid">
               <!-- Left Ticket List -->
               <div class="ticket-feed-pane">
+                <div class="bulk-bar" id="bulk-bar">
+                  <label class="bulk-select-all">
+                    <input type="checkbox" id="select-all-visible" onchange="toggleSelectAllVisible(this.checked)" />
+                    <span id="bulk-count-label">Select</span>
+                  </label>
+                  <div class="bulk-actions" id="bulk-actions" style="display:none;">
+                    <select id="bulk-agent-select" onchange="bulkAssignAgent(this.value)" aria-label="Bulk assign agent">
+                      <option value="">Assign to…</option>
+                    </select>
+                    <button type="button" class="btn btn-forest btn-sm" onclick="bulkResolveSelected()">Resolve</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="clearBulkSelection()">Clear</button>
+                  </div>
+                </div>
                 <div id="feed-list" class="feed-list">
                   <div class="empty-cell">Loading tickets…</div>
                 </div>
@@ -340,6 +375,10 @@
                     <h2>Support Team Directory</h2>
                     <p class="card-desc">Click View Queue to filter tickets assigned to a specific agent</p>
                   </div>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="exportAgentsCsv()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <span>Export CSV</span>
+                  </button>
                 </div>
                 <div class="table-wrap">
                   <table class="clean-table">
@@ -471,6 +510,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=3"></script>
+  <script src="/app.js?v=4"></script>
 </body>
 </html>

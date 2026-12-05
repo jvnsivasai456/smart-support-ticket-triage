@@ -41,6 +41,23 @@ class TicketUpdateRequest(BaseModel):
     resolution_note: Optional[str] = None
 
 
+class BulkTicketUpdateRequest(BaseModel):
+    """Payload for updating status, urgency, or assignee across multiple tickets."""
+
+    ticket_ids: list[int] = Field(..., min_length=1, max_length=100)
+    status: Optional[str] = Field(default=None, pattern="^(open|in_progress|resolved|closed)$")
+    urgency: Optional[str] = Field(default=None, pattern="^(low|medium|high|critical)$")
+    assigned_agent: Optional[int] = None
+
+
+_SORT_CLAUSES: dict[str, str] = {
+    "priority": "t.priority_score DESC, t.ticket_id DESC",
+    "newest": "t.created_at DESC, t.ticket_id DESC",
+    "oldest": "t.created_at ASC, t.ticket_id ASC",
+    "sentiment": "t.sentiment_score ASC, t.priority_score DESC",
+}
+
+
 @router.get("")
 def list_triaged_tickets(
     category: Optional[str] = Query(default=None),
@@ -48,6 +65,7 @@ def list_triaged_tickets(
     status: Optional[str] = Query(default="active"),
     agent_id: Optional[int] = Query(default=None),
     search: Optional[str] = Query(default=None),
+    sort: str = Query(default="priority", pattern="^(priority|newest|oldest|sentiment)$"),
     limit: int = Query(default=60, ge=1, le=300),
 ) -> dict[str, Any]:
     """Fetch priority-ranked tickets with dynamic filtering and KPI summary."""
@@ -96,6 +114,7 @@ def list_triaged_tickets(
         """
         agg = conn.execute(agg_sql, params).fetchone()
 
+        order_sql = _SORT_CLAUSES.get(sort, _SORT_CLAUSES["priority"])
         rows_sql = f"""
             SELECT
                 t.ticket_id,
@@ -117,7 +136,7 @@ def list_triaged_tickets(
             LEFT JOIN categories c ON t.category_id = c.category_id
             LEFT JOIN agents a ON t.assigned_agent = a.agent_id
             {where_sql}
-            ORDER BY t.priority_score DESC, t.ticket_id DESC
+            ORDER BY {order_sql}
             LIMIT ?
         """
         rows = conn.execute(rows_sql, [*params, limit]).fetchall()
@@ -247,6 +266,39 @@ async def triage_new_ticket_with_attachment(
                 temp_path.unlink()
             except Exception:
                 pass
+
+
+@router.post("/bulk")
+def bulk_update_tickets(payload: BulkTicketUpdateRequest) -> dict[str, Any]:
+    """Batch update status, urgency, or assigned agent across selected tickets."""
+    if payload.status is None and payload.urgency is None and payload.assigned_agent is None:
+        raise HTTPException(status_code=400, detail="Provide status, urgency, or assigned_agent to update")
+
+    db_path, _ = deps.resolve_runtime_paths()
+    conn = get_connection(db_path)
+    updated_ids: list[int] = []
+    try:
+        for tid in payload.ticket_ids:
+            existing = conn.execute("SELECT * FROM tickets WHERE ticket_id = ?", (tid,)).fetchone()
+            if not existing:
+                continue
+            updates: dict[str, Any] = {}
+            if payload.status is not None:
+                updates["status"] = payload.status
+            if payload.urgency is not None:
+                updates["urgency"] = payload.urgency
+                ticket_dict = dict(existing)
+                ticket_dict["urgency"] = payload.urgency
+                updates["priority_score"] = calculate_priority_score(ticket_dict)
+            if payload.assigned_agent is not None:
+                updates["assigned_agent"] = payload.assigned_agent if payload.assigned_agent > 0 else None
+            if updates:
+                update_ticket(conn, ticket_id=tid, **updates)
+                updated_ids.append(tid)
+        logger.info("Bulk updated %d tickets", len(updated_ids))
+        return {"updated_count": len(updated_ids), "ticket_ids": updated_ids}
+    finally:
+        conn.close()
 
 
 @router.patch("/{ticket_id}")
