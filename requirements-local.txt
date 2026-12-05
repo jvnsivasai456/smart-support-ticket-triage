@@ -1,0 +1,7 @@
+-r requirements.txt
+streamlit>=1.40.0
+matplotlib>=3.9.0
+opencv-python>=4.10.0
+pytesseract>=0.3.13
+pillow>=10.0.0
+pytest>=8.0.0

@@ -20,9 +20,13 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-import matplotlib
-matplotlib.use("Agg")  # Non-interactive backend safe for servers and headless runners
-import matplotlib.pyplot as plt
+try:
+    import matplotlib
+    matplotlib.use("Agg")  # Non-interactive backend safe for servers and headless runners
+    import matplotlib.pyplot as plt
+except ImportError:
+    matplotlib = None  # type: ignore[assignment]
+    plt = None  # type: ignore[assignment]
 import pandas as pd
 
 from db.database import get_connection, DEFAULT_DB_PATH

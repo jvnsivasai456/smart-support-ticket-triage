@@ -1,0 +1,11 @@
+.git/
+.pytest_cache/
+**/__pycache__/
+*.pyc
+tests/
+data/
+analysis/charts/
+app.py
+main.py
+requirements-local.txt
+README.md

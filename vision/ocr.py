@@ -12,9 +12,17 @@ from pathlib import Path
 import shutil
 from typing import Any
 
-import cv2
 import numpy as np
-import pytesseract
+
+try:
+    import cv2  # type: ignore[import-not-found]
+except ImportError:
+    cv2 = None  # type: ignore[assignment]
+
+try:
+    import pytesseract  # type: ignore[import-not-found]
+except ImportError:
+    pytesseract = None  # type: ignore[assignment]
 
 from nlp.extractor import extract_all
 from nlp.sentiment import score_compound
@@ -56,7 +64,7 @@ def configure_tesseract(custom_path: str | Path | None = None) -> bool:
         True if Tesseract was successfully detected and configured, False otherwise.
     """
     binary_path = str(custom_path) if custom_path else find_tesseract_binary()
-    if binary_path and os.path.isfile(binary_path):
+    if pytesseract is not None and binary_path and os.path.isfile(binary_path):
         pytesseract.pytesseract.tesseract_cmd = binary_path
         logger.info("Configured pytesseract binary: %s", binary_path)
         return True
@@ -75,6 +83,8 @@ def is_ocr_available() -> bool:
     Returns:
         True if pytesseract can run Tesseract engine, False otherwise.
     """
+    if pytesseract is None or cv2 is None:
+        return False
     try:
         ver = pytesseract.get_tesseract_version()
         return bool(ver)

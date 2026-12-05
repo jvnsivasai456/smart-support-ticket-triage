@@ -1,0 +1,8 @@
+[project]
+name = "smart-customer-support-ticket-triage"
+version = "1.0.0"
+description = "AI-powered customer support ticket triage system with NLP, ML classification, cosine deduplication, heap priority ranking, SciPy analytics, and rule-based chatbot."
+requires-python = ">=3.12"
+
+[tool.vercel]
+entrypoint = "api.server:app"

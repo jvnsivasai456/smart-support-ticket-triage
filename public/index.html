@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Customer Support Ticket Triage System</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --critical: #ef4444;
+      --high: #f97316;
+      --medium: #eab308;
+      --low: #22c55e;
+      --success: #10b981;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      min-height: 100vh;
+    }
+
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+    }
+
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .brand h1 { font-size: 1.25rem; display: flex; align-items: center; gap: 8px; }
+    .brand p { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
+
+    .health-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      font-size: 0.875rem;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .health-item { display: flex; justify-content: space-between; align-items: center; }
+    .health-label { color: var(--muted); }
+    .health-val { font-weight: 600; color: var(--text); }
+
+    .main {
+      padding: 28px 32px;
+      max-width: 1320px;
+      width: 100%;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 10px 16px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .metric-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .metric-value { font-size: 1.65rem; font-weight: 700; margin-top: 4px; color: var(--text); }
+    .metric-sub { font-size: 0.8rem; color: var(--accent); margin-top: 2px; }
+
+    .filters-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+      background: var(--surface);
+      padding: 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; font-weight: 500; }
+    input, select, textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+
+    .btn {
+      background: var(--accent);
+      color: #082f49;
+      font-weight: 700;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      transition: background 0.15s ease;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background: #273549; }
+
+    .ticket-list { display: flex; flex-direction: column; gap: 12px; }
+    .ticket-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .ticket-header {
+      padding: 14px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      flex-wrap: wrap;
+    }
+    .ticket-header:hover { background: rgba(255,255,255,0.02); }
+    .ticket-title { font-weight: 600; font-size: 0.95rem; }
+    .badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .badge {
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .badge-critical { border-color: var(--critical); color: #fca5a5; }
+    .badge-high { border-color: var(--high); color: #fdba74; }
+    .badge-medium { border-color: var(--medium); color: #fde047; }
+    .badge-low { border-color: var(--low); color: #86efac; }
+
+    .ticket-body {
+      display: none;
+      padding: 16px 18px;
+      border-top: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.5);
+    }
+    .ticket-body.open { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+    @media (max-width: 760px) { .ticket-body.open { grid-template-columns: 1fr; } }
+
+    .msg-quote {
+      background: var(--bg);
+      border-left: 3px solid var(--accent);
+      padding: 12px 14px;
+      border-radius: 6px;
+      margin-top: 10px;
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+
+    .form-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+    @media (max-width: 700px) { .form-grid { grid-template-columns: 1fr; } }
+
+    .chat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      max-height: 460px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .chat-msg {
+      padding: 12px 14px;
+      border-radius: 10px;
+      max-width: 88%;
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+    }
+    .chat-msg.user {
+      align-self: flex-end;
+      background: #0c4a6e;
+      border: 1px solid #0284c7;
+    }
+    .chat-msg.bot {
+      align-self: flex-start;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .starters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .starter-chip {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .starter-chip:hover { border-color: var(--accent); color: var(--accent); }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 18px;
+    }
+    .chart-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .chart-card img { width: 100%; border-radius: 6px; margin-top: 8px; background: #fff; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    @media (max-width: 760px) { .two-col { grid-template-columns: 1fr; } }
+    pre.json-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      overflow-x: auto;
+      color: #cbd5e1;
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <h1>🎫 Smart Triage</h1>
+        <p>AI-Powered Customer Support Ticket Routing &amp; Prioritization</p>
+      </div>
+
+      <div class="health-box">
+        <strong style="font-size:0.85rem;color:var(--accent);">🖥️ System Health</strong>
+        <div class="health-item"><span class="health-label">Runtime</span><span class="health-val" id="h-env">Loading…</span></div>
+        <div class="health-item"><span class="health-label">ML Engine</span><span class="health-val">TF-IDF + LogReg</span></div>
+        <div class="health-item"><span class="health-label">Total Ingested</span><span class="health-val" id="h-total">-</span></div>
+        <div class="health-item"><span class="health-label">Open Queue</span><span class="health-val" id="h-open">-</span></div>
+        <div class="health-item"><span class="health-label">Active Agents</span><span class="health-val" id="h-agents">-</span></div>
+      </div>
+
+      <button class="btn btn-secondary" onclick="refreshAll()">🔄 Refresh Data</button>
+    </aside>
+
+    <main class="main">
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('queue', this)">📋 Priority Queue</button>
+        <button class="tab-btn" onclick="switchTab('ingest', this)">⚡ Submit &amp; Triage</button>
+        <button class="tab-btn" onclick="switchTab('chat', this)">💬 Chatbot Assistant</button>
+        <button class="tab-btn" onclick="switchTab('analytics', this)">📈 Analytics &amp; Stats</button>
+      </div>
+
+      <!-- TAB 1: PRIORITY QUEUE -->
+      <section id="tab-queue" class="tab-panel active">
+        <h2 style="margin-bottom:4px;">⚡ Live Priority Triage Queue (Heap Ranked)</h2>
+        <p style="color:var(--muted);font-size:0.9rem;margin-bottom:18px;">
+          Tickets dynamically ranked by urgency weight, VADER sentiment boost, waiting time bonus, and duplicate demotion.
+        </p>
+
+        <div class="filters-bar">
+          <div>
+            <label>Category</label>
+            <select id="f-category" onchange="loadTickets()"><option value="All">All</option></select>
+          </div>
+          <div>
+            <label>Urgency</label>
+            <select id="f-urgency" onchange="loadTickets()">
+              <option value="All">All</option>
+              <option value="critical">critical</option>
+              <option value="high">high</option>
+              <option value="medium">medium</option>
+              <option value="low">low</option>
+            </select>
+          </div>
+          <div>
+            <label>Status</label>
+            <select id="f-status" onchange="loadTickets()">
+              <option value="active">Active (Open &amp; In Progress)</option>
+              <option value="All">All</option>
+              <option value="open">open</option>
+              <option value="in_progress">in_progress</option>
+              <option value="resolved">resolved</option>
+              <option value="closed">closed</option>
+            </select>
+          </div>
+          <div>
+            <label>🔍 Search Subject / Body / Order</label>
+            <input type="text" id="f-search" placeholder="e.g. #93841, refund" oninput="debouncedLoadTickets()" />
+          </div>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-card"><div class="metric-label">Matching Tickets</div><div class="metric-value" id="m-total">-</div></div>
+          <div class="metric-card"><div class="metric-label">Mean Priority</div><div class="metric-value" id="m-mean">-</div></div>
+          <div class="metric-card"><div class="metric-label">Critical Urgency</div><div class="metric-value" id="m-crit">-</div></div>
+          <div class="metric-card"><div class="metric-label">Duplicates Linked</div><div class="metric-value" id="m-dups">-</div></div>
+        </div>
+
+        <div id="ticket-list" class="ticket-list">Loading tickets…</div>
+      </section>
+
+      <!-- TAB 2: INGEST & TRIAGE -->
+      <section id="tab-ingest" class="tab-panel">
+        <h2 style="margin-bottom:4px;">⚡ Ingest &amp; Triage Incoming Support Ticket</h2>
+        <p style="color:var(--muted);font-size:0.9rem;margin-bottom:18px;">
+          Runs NLTK Entity &amp; Sentiment Extraction → ML Classification → Cosine Deduplication → Heap Priority Scoring → SQLite Persistence.
+        </p>
+
+        <form class="card" onsubmit="submitTriage(event)">
+          <div class="form-grid">
+            <div>
+              <label>Subject Line *</label>
+              <input type="text" id="t-subject" required placeholder="e.g. Urgent: Gateway timeout when charging order #99441" />
+            </div>
+            <div>
+              <label>Urgency (or Auto-Detect)</label>
+              <select id="t-urgency">
+                <option value="Auto-Detect (ML)">Auto-Detect (ML)</option>
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+                <option value="critical">critical</option>
+              </select>
+            </div>
+            <div>
+              <label>Customer Email (Optional)</label>
+              <input type="email" id="t-email" placeholder="e.g. customer@example.com" />
+            </div>
+            <div>
+              <label>Category (or Auto-Detect)</label>
+              <select id="t-category">
+                <option value="Auto-Detect (ML)">Auto-Detect (ML)</option>
+                <option value="Billing">Billing</option>
+                <option value="Technical">Technical</option>
+                <option value="Shipping">Shipping</option>
+                <option value="Account">Account</option>
+                <option value="Product">Product</option>
+                <option value="Returns">Returns</option>
+                <option value="General Inquiry">General Inquiry</option>
+              </select>
+            </div>
+          </div>
+          <div style="margin-top:14px;">
+            <label>Ticket Body Message *</label>
+            <textarea id="t-body" rows="4" required placeholder="Describe the customer's issue in detail…"></textarea>
+          </div>
+          <div style="margin-top:16px;">
+            <button type="submit" class="btn" id="btn-triage">⚡ Run Live Triage Pipeline</button>
+          </div>
+        </form>
+
+        <div id="triage-result"></div>
+      </section>
+
+      <!-- TAB 3: CHATBOT -->
+      <section id="tab-chat" class="tab-panel">
+        <h2 style="margin-bottom:4px;">💬 Support Triage Chatbot Assistant</h2>
+        <p style="color:var(--muted);font-size:0.9rem;margin-bottom:14px;">
+          Ask natural language questions powered by the rule-based intent parser and parameterized SQLite queries.
+        </p>
+
+        <div class="starters">
+          <button class="starter-chip" onclick="sendChat('Show urgent billing tickets this week')">Show urgent billing tickets this week</button>
+          <button class="starter-chip" onclick="sendChat('How many open technical tickets?')">How many open technical tickets?</button>
+          <button class="starter-chip" onclick="sendChat('Show top priority tickets')">Show top priority tickets</button>
+          <button class="starter-chip" onclick="sendChat('Show details of ticket #22')">Show details of ticket #22</button>
+          <button class="starter-chip" onclick="sendChat('Show agent workload')">Show agent workload</button>
+          <button class="starter-chip" onclick="sendChat('What is the average sentiment?')">What is the average sentiment?</button>
+        </div>
+
+        <div id="chat-box" class="chat-box">
+          <div class="chat-msg bot">👋 Hello! I am your AI Support Ticket Triage Assistant. Ask me to filter tickets by urgency, category, status, timeframe, or inspect top priority queues.</div>
+        </div>
+
+        <form onsubmit="event.preventDefault(); sendChatFromInput();" style="display:flex;gap:10px;">
+          <input type="text" id="chat-input" placeholder="Ask a question about support tickets…" />
+          <button type="submit" class="btn">Send</button>
+        </form>
+      </section>
+
+      <!-- TAB 4: ANALYTICS -->
+      <section id="tab-analytics" class="tab-panel">
+        <h2 style="margin-bottom:4px;">📈 Statistical Analysis &amp; EDA Dashboard</h2>
+        <p style="color:var(--muted);font-size:0.9rem;margin-bottom:18px;">
+          Publication-grade EDA charts, SciPy Chi-Square tests of independence, and Z-score / Tukey IQR outlier analysis.
+        </p>
+
+        <div class="charts-grid" id="charts-grid">Loading charts…</div>
+
+        <div class="card" style="margin-top:22px;">
+          <h3 style="margin-bottom:14px;">🔬 SciPy Hypothesis Testing &amp; Outliers</h3>
+          <div class="two-col">
+            <div>
+              <h4 style="margin-bottom:8px;color:var(--accent);">Chi-Square: Category vs. Urgency</h4>
+              <pre class="json-box" id="stat-urg">Loading…</pre>
+            </div>
+            <div>
+              <h4 style="margin-bottom:8px;color:var(--accent);">Chi-Square: Category vs. Status</h4>
+              <pre class="json-box" id="stat-stat">Loading…</pre>
+            </div>
+          </div>
+          <div class="metrics-grid" style="margin-top:16px;margin-bottom:0;">
+            <div class="metric-card"><div class="metric-label">Sentiment Outliers</div><div class="metric-value" id="o-sent">-</div></div>
+            <div class="metric-card"><div class="metric-label">Priority Outliers</div><div class="metric-value" id="o-prio">-</div></div>
+            <div class="metric-card"><div class="metric-label">Text Length Outliers</div><div class="metric-value" id="o-len">-</div></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    let searchTimer = null;
+    let analyticsLoaded = false;
+
+    function esc(str) {
+      return String(str ?? "").replace(/[&<>"']/g, s => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[s]));
+    }
+
+    function switchTab(id, btn) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab-" + id).classList.add("active");
+      if (id === "analytics" && !analyticsLoaded) loadAnalytics();
+    }
+
+    async function loadHealth() {
+      try {
+        const res = await fetch("/api/health");
+        const data = await res.json();
+        document.getElementById("h-env").textContent = data.environment || "vercel";
+        document.getElementById("h-total").textContent = (data.total_tickets ?? 0).toLocaleString();
+        document.getElementById("h-open").textContent = (data.open_queue ?? 0).toLocaleString();
+        document.getElementById("h-agents").textContent = data.active_agents ?? 0;
+      } catch (e) {
+        document.getElementById("h-env").textContent = "error";
+      }
+    }
+
+    function debouncedLoadTickets() {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(loadTickets, 250);
+    }
+
+    async function loadTickets() {
+      const cat = document.getElementById("f-category").value;
+      const urg = document.getElementById("f-urgency").value;
+      const st = document.getElementById("f-status").value;
+      const q = document.getElementById("f-search").value;
+
+      const params = new URLSearchParams({ category: cat, urgency: urg, status: st, limit: "25" });
+      if (q.trim()) params.set("search", q.trim());
+
+      const res = await fetch("/api/tickets?" + params.toString());
+      const data = await res.json();
+
+      // Populate category dropdown once
+      const catSelect = document.getElementById("f-category");
+      if (catSelect.options.length === 1 && data.categories) {
+        data.categories.forEach(c => {
+          const opt = document.createElement("option");
+          opt.value = c;
+          opt.textContent = c;
+          catSelect.appendChild(opt);
+        });
+      }
+
+      document.getElementById("m-total").textContent = data.metrics.total_matches.toLocaleString();
+      document.getElementById("m-mean").textContent = data.metrics.mean_priority.toFixed(2);
+      document.getElementById("m-crit").textContent = data.metrics.critical_count.toLocaleString();
+      document.getElementById("m-dups").textContent = data.metrics.duplicate_count.toLocaleString();
+
+      const listEl = document.getElementById("ticket-list");
+      if (!data.tickets.length) {
+        listEl.innerHTML = `<div class="card">No tickets match the selected filters.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = data.tickets.map(t => {
+        const prio = (t.priority_score ?? 0).toFixed(2);
+        const sent = t.sentiment_score == null ? "0.00" : (t.sentiment_score >= 0 ? "+" : "") + t.sentiment_score.toFixed(2);
+        const dupTag = t.duplicate_of ? `<span class="badge">Duplicate of #${t.duplicate_of}</span>` : "";
+        return `
+          <div class="ticket-card">
+            <div class="ticket-header" onclick="this.nextElementSibling.classList.toggle('open')">
+              <div class="ticket-title">#${t.ticket_id} — ${esc(t.subject)}</div>
+              <div class="badges">
+                <span class="badge badge-${esc(t.urgency)}">${esc(t.urgency).toUpperCase()}</span>
+                <span class="badge">Priority: ${prio}</span>
+                <span class="badge">${esc(t.category_name || "General")}</span>
+                <span class="badge">${esc(t.status)}</span>
+                ${dupTag}
+              </div>
+            </div>
+            <div class="ticket-body">
+              <div>
+                <div style="font-size:0.85rem;color:var(--muted);">
+                  <strong>Email:</strong> ${esc(t.customer_email || "N/A")} &nbsp;|&nbsp;
+                  <strong>Order:</strong> ${esc(t.order_id || "N/A")} &nbsp;|&nbsp;
+                  <strong>Agent:</strong> ${esc(t.agent_name || "Unassigned")} &nbsp;|&nbsp;
+                  <strong>Sentiment:</strong> ${sent}
+                </div>
+                <div class="msg-quote">${esc(t.body)}</div>
+              </div>
+              <div>
+                <label>Update Status</label>
+                <select id="upd-st-${t.ticket_id}">
+                  ${["open","in_progress","resolved","closed"].map(s => `<option value="${s}" ${s===t.status?"selected":""}>${s}</option>`).join("")}
+                </select>
+                <label style="margin-top:8px;">Resolution Note (Optional)</label>
+                <textarea id="upd-note-${t.ticket_id}" rows="2" placeholder="Resolution details…"></textarea>
+                <button class="btn" style="margin-top:10px;width:100%;" onclick="applyTicketUpdate(${t.ticket_id})">Apply Update</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function applyTicketUpdate(id) {
+      const status = document.getElementById("upd-st-" + id).value;
+      const resolution_note = document.getElementById("upd-note-" + id).value;
+      const res = await fetch("/api/tickets/" + id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status, resolution_note })
+      });
+      if (res.ok) {
+        await refreshAll();
+      } else {
+        alert("Failed to update ticket #" + id);
+      }
+    }
+
+    async function submitTriage(e) {
+      e.preventDefault();
+      const btn = document.getElementById("btn-triage");
+      btn.disabled = true;
+      btn.textContent = "⏳ Running Triage Pipeline…";
+      try {
+        const res = await fetch("/api/tickets/triage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            subject: document.getElementById("t-subject").value,
+            body: document.getElementById("t-body").value,
+            customer_email: document.getElementById("t-email").value || null,
+            urgency: document.getElementById("t-urgency").value,
+            category_name: document.getElementById("t-category").value,
+          })
+        });
+        const r = await res.json();
+        if (!res.ok) throw new Error(r.detail || "Triage failed");
+
+        document.getElementById("triage-result").innerHTML = `
+          <div class="card">
+            <h3 style="color:var(--success);margin-bottom:14px;">🎉 Ticket Triaged &amp; Stored as #${r.ticket_id}</h3>
+            <div class="metrics-grid">
+              <div class="metric-card"><div class="metric-label">Category</div><div class="metric-value">${esc(r.category)}</div><div class="metric-sub">${(r.category_confidence*100).toFixed(1)}% conf</div></div>
+              <div class="metric-card"><div class="metric-label">Urgency</div><div class="metric-value">${esc(r.urgency).toUpperCase()}</div><div class="metric-sub">${(r.urgency_confidence*100).toFixed(1)}% conf</div></div>
+              <div class="metric-card"><div class="metric-label">Sentiment</div><div class="metric-value">${r.sentiment_score >= 0 ? "+" : ""}${r.sentiment_score.toFixed(2)}</div><div class="metric-sub">${esc(r.sentiment_label)}</div></div>
+              <div class="metric-card"><div class="metric-label">Priority Score</div><div class="metric-value">${r.priority_score.toFixed(2)}</div><div class="metric-sub">Agent: ${esc(r.assigned_agent_name || "Unassigned")}</div></div>
+            </div>
+            <div class="two-col">
+              <div><strong>Extracted Entities:</strong><pre class="json-box" style="margin-top:6px;">${esc(JSON.stringify(r.entities, null, 2))}</pre></div>
+              <div><strong>Deduplication Check:</strong><pre class="json-box" style="margin-top:6px;">${r.is_duplicate ? `⚠️ Duplicate of #${r.duplicate_of} (${(r.duplicate_similarity*100).toFixed(1)}% similarity)` : "✅ Unique ticket — no match above 80% threshold."}</pre></div>
+            </div>
+          </div>
+        `;
+        await refreshAll();
+      } catch (err) {
+        document.getElementById("triage-result").innerHTML = `<div class="card" style="border-color:var(--critical);">Error: ${esc(err.message)}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "⚡ Run Live Triage Pipeline";
+      }
+    }
+
+    function sendChatFromInput() {
+      const inp = document.getElementById("chat-input");
+      const val = inp.value.trim();
+      if (!val) return;
+      inp.value = "";
+      sendChat(val);
+    }
+
+    async function sendChat(text) {
+      const box = document.getElementById("chat-box");
+      box.innerHTML += `<div class="chat-msg user">${esc(text)}</div>`;
+      box.scrollTop = box.scrollHeight;
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: text })
+        });
+        const data = await res.json();
+        box.innerHTML += `<div class="chat-msg bot">${esc(data.response_text || data.detail || "No response")}</div>`;
+      } catch (e) {
+        box.innerHTML += `<div class="chat-msg bot">Error querying chatbot: ${esc(e.message)}</div>`;
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function loadAnalytics() {
+      try {
+        const res = await fetch("/api/analytics");
+        const data = await res.json();
+        analyticsLoaded = true;
+
+        const s = data.statistics || {};
+        const d = data.distributions || {};
+
+        function renderBarChart(title, rows, labelKey, countKey, colorFn) {
+          if (!rows || !rows.length) return `<div class="chart-card"><strong>${esc(title)}</strong><p style="color:var(--muted);margin-top:8px;">No data</p></div>`;
+          const maxVal = Math.max(...rows.map(r => Number(r[countKey] || 0)), 1);
+          const bars = rows.map(r => {
+            const label = r[labelKey] ?? "Unknown";
+            const val = Number(r[countKey] || 0);
+            const pct = Math.max(4, Math.round((val / maxVal) * 100));
+            const color = colorFn ? colorFn(label) : "var(--accent)";
+            return `
+              <div style="margin-top:10px;">
+                <div style="display:flex;justify-content:space-between;font-size:0.82rem;margin-bottom:3px;">
+                  <span>${esc(label)}</span><span style="color:var(--muted);">${val}</span>
+                </div>
+                <div style="background:var(--bg);border-radius:6px;height:10px;overflow:hidden;">
+                  <div style="width:${pct}%;height:100%;background:${color};border-radius:6px;"></div>
+                </div>
+              </div>
+            `;
+          }).join("");
+          return `<div class="chart-card"><strong>${esc(title)}</strong>${bars}</div>`;
+        }
+
+        const urgColors = { critical: "var(--critical)", high: "var(--high)", medium: "var(--medium)", low: "var(--low)" };
+        const sent = d.sentiment || {};
+        const sentCard = `
+          <div class="chart-card">
+            <strong>Sentiment Distribution Summary</strong>
+            <div style="margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:0.88rem;">
+              <div class="metric-card"><div class="metric-label">Mean Polarity</div><div class="metric-value" style="font-size:1.3rem;">${(sent.overall_mean ?? 0).toFixed(4)}</div></div>
+              <div class="metric-card"><div class="metric-label">Median Polarity</div><div class="metric-value" style="font-size:1.3rem;">${(sent.overall_median ?? 0).toFixed(4)}</div></div>
+              <div class="metric-card"><div class="metric-label">Min Polarity</div><div class="metric-value" style="font-size:1.3rem;color:var(--critical);">${(sent.overall_min ?? 0).toFixed(4)}</div></div>
+              <div class="metric-card"><div class="metric-label">Max Polarity</div><div class="metric-value" style="font-size:1.3rem;color:var(--low);">${(sent.overall_max ?? 0).toFixed(4)}</div></div>
+            </div>
+          </div>
+        `;
+
+        document.getElementById("charts-grid").innerHTML = [
+          renderBarChart("Category Distribution", d.category, "category", "count"),
+          renderBarChart("Urgency Breakdown", d.urgency, "urgency", "count", u => urgColors[u] || "var(--accent)"),
+          renderBarChart("Status Distribution", d.status, "status", "count", () => "#818cf8"),
+          sentCard,
+        ].join("");
+        const cu = s.chi_square_category_vs_urgency || {};
+        const cs = s.chi_square_category_vs_status || {};
+        document.getElementById("stat-urg").textContent = JSON.stringify({
+          chi2_statistic: cu.chi2_statistic,
+          p_value: cu.p_value,
+          degrees_of_freedom: cu.degrees_of_freedom,
+          cramers_v: cu.cramers_v,
+          is_significant: cu.is_significant
+        }, null, 2);
+        document.getElementById("stat-stat").textContent = JSON.stringify({
+          chi2_statistic: cs.chi2_statistic,
+          p_value: cs.p_value,
+          degrees_of_freedom: cs.degrees_of_freedom,
+          cramers_v: cs.cramers_v,
+          is_significant: cs.is_significant
+        }, null, 2);
+
+        const out = s.outliers || {};
+        document.getElementById("o-sent").textContent = out.sentiment_outliers?.count ?? 0;
+        document.getElementById("o-prio").textContent = out.priority_outliers?.count ?? 0;
+        document.getElementById("o-len").textContent = out.length_outliers?.count ?? 0;
+      } catch (e) {
+        document.getElementById("charts-grid").innerHTML = `<div class="card">Failed to load analytics.</div>`;
+      }
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadHealth(), loadTickets()]);
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>

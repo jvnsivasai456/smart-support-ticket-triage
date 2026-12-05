@@ -14,6 +14,8 @@ clean_text        – full pipeline: lowercase → tokenise → remove stopwords
 from __future__ import annotations
 
 import logging
+import os
+from pathlib import Path
 import re
 import string
 
@@ -24,16 +26,57 @@ from nltk.tokenize import word_tokenize
 
 logger = logging.getLogger(__name__)
 
+_NLTK_TMP_DIR = "/tmp/nltk_data"
+if os.path.isdir("/tmp") and _NLTK_TMP_DIR not in nltk.data.path:
+    nltk.data.path.append(_NLTK_TMP_DIR)
+
+# Fallback stopwords if NLTK data cannot be downloaded in offline environments
+_FALLBACK_STOPWORDS: frozenset[str] = frozenset({
+    "i", "me", "my", "myself", "we", "our", "ours", "ourselves", "you", "your",
+    "yours", "he", "him", "his", "she", "her", "hers", "it", "its", "they",
+    "them", "their", "theirs", "what", "which", "who", "whom", "this", "that",
+    "these", "those", "am", "is", "are", "was", "were", "be", "been", "being",
+    "have", "has", "had", "having", "do", "does", "did", "doing", "a", "an",
+    "the", "and", "but", "if", "or", "because", "as", "until", "while", "of",
+    "at", "by", "for", "with", "about", "against", "between", "into", "through",
+    "during", "before", "after", "above", "below", "to", "from", "up", "down",
+    "in", "out", "on", "off", "over", "under", "again", "further", "then",
+    "once", "here", "there", "when", "where", "why", "how", "all", "any",
+    "both", "each", "few", "more", "most", "other", "some", "such", "no", "nor",
+    "not", "only", "own", "same", "so", "than", "too", "very", "s", "t", "can",
+    "will", "just", "don", "should", "now",
+})
+
 # Lazily initialised singletons (avoid re-loading on every call)
 _STOP_WORDS: frozenset[str] | None = None
 _LEMMATIZER: WordNetLemmatizer | None = None
+
+
+def _ensure_nltk_resource(resource_name: str) -> None:
+    """Download an NLTK resource into /tmp/nltk_data if missing."""
+    try:
+        target_dir = _NLTK_TMP_DIR if os.path.isdir("/tmp") else None
+        if target_dir:
+            Path(target_dir).mkdir(parents=True, exist_ok=True)
+            nltk.download(resource_name, download_dir=target_dir, quiet=True)
+        else:
+            nltk.download(resource_name, quiet=True)
+    except Exception as exc:
+        logger.warning("Could not download NLTK resource %r: %s", resource_name, exc)
 
 
 def _get_stopwords() -> frozenset[str]:
     """Return the cached English stop-word set, loading it on first call."""
     global _STOP_WORDS
     if _STOP_WORDS is None:
-        _STOP_WORDS = frozenset(stopwords.words("english"))
+        try:
+            _STOP_WORDS = frozenset(stopwords.words("english"))
+        except LookupError:
+            _ensure_nltk_resource("stopwords")
+            try:
+                _STOP_WORDS = frozenset(stopwords.words("english"))
+            except LookupError:
+                _STOP_WORDS = _FALLBACK_STOPWORDS
     return _STOP_WORDS
 
 
@@ -54,7 +97,15 @@ def tokenise(text: str) -> list[str]:
     Returns:
         List of lowercase word tokens (punctuation included at this stage).
     """
-    return word_tokenize(text.lower())
+    lowered = text.lower()
+    try:
+        return word_tokenize(lowered)
+    except LookupError:
+        _ensure_nltk_resource("punkt_tab")
+        try:
+            return word_tokenize(lowered)
+        except LookupError:
+            return re.findall(r"[a-z0-9]+|[^\w\s]", lowered)
 
 
 def remove_stopwords(tokens: list[str]) -> list[str]:
@@ -81,7 +132,15 @@ def lemmatise(tokens: list[str]) -> list[str]:
         Lemmatised token list.
     """
     lemmatizer = _get_lemmatizer()
-    return [lemmatizer.lemmatize(t) for t in tokens]
+    try:
+        return [lemmatizer.lemmatize(t) for t in tokens]
+    except LookupError:
+        _ensure_nltk_resource("wordnet")
+        _ensure_nltk_resource("omw-1.4")
+        try:
+            return [lemmatizer.lemmatize(t) for t in tokens]
+        except LookupError:
+            return list(tokens)
 
 
 def clean_text(text: str) -> str:

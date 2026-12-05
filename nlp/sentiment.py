@@ -16,11 +16,18 @@ Sentiment score conventions
 from __future__ import annotations
 
 import logging
+import os
+from pathlib import Path
 from typing import TypedDict
 
+import nltk
 from nltk.sentiment.vader import SentimentIntensityAnalyzer
 
 logger = logging.getLogger(__name__)
+
+_NLTK_TMP_DIR = "/tmp/nltk_data"
+if os.path.isdir("/tmp") and _NLTK_TMP_DIR not in nltk.data.path:
+    nltk.data.path.append(_NLTK_TMP_DIR)
 
 # Singleton analyser — VADER lexicon load is expensive; share one instance.
 _ANALYSER: SentimentIntensityAnalyzer | None = None
@@ -30,7 +37,15 @@ def _get_analyser() -> SentimentIntensityAnalyzer:
     """Return (and cache) the VADER SentimentIntensityAnalyzer."""
     global _ANALYSER
     if _ANALYSER is None:
-        _ANALYSER = SentimentIntensityAnalyzer()
+        try:
+            _ANALYSER = SentimentIntensityAnalyzer()
+        except LookupError:
+            if os.path.isdir("/tmp"):
+                Path(_NLTK_TMP_DIR).mkdir(parents=True, exist_ok=True)
+                nltk.download("vader_lexicon", download_dir=_NLTK_TMP_DIR, quiet=True)
+            else:
+                nltk.download("vader_lexicon", quiet=True)
+            _ANALYSER = SentimentIntensityAnalyzer()
         logger.debug("VADER analyser initialised.")
     return _ANALYSER
 
