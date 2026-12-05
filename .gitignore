@@ -3,4 +3,12 @@ __pycache__/
 .pytest_cache/
 *.db-journal
 .vercel/
+node_modules/
+.cf/
+.cloudflare/
+.wrangler/
+.dev.vars
+.env
+worker-configuration.d.ts
+
 

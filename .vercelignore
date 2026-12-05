@@ -9,3 +9,15 @@ app.py
 main.py
 requirements-local.txt
 README.md
+node_modules/
+.cf/
+.cloudflare/
+.wrangler/
+.dev.vars
+src/
+cloudflare.config.ts
+wrangler.config.ts
+tsconfig.json
+package.json
+package-lock.json
+

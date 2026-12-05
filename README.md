@@ -192,11 +192,31 @@ Executes all 11 stages end-to-end, prints live metrics, and updates the SQLite d
 python main.py
 ```
 
-### Launch Interactive Streamlit Dashboard
+### Launch FastAPI Dashboard Server (Backend Origin)
+```bash
+python -m uvicorn api.server:app --host 127.0.0.1 --port 8501
+```
+Open [http://localhost:8501](http://localhost:8501) for the Support Operations Dashboard or [http://localhost:8501/docs](http://localhost:8501/docs) for OpenAPI/Swagger UI.
+
+### Cloudflare Workers Edge UI + FastAPI Origin Proxy
+Static frontend assets (`public/`) are served via **Cloudflare Workers Static Assets** (`cloudflare.config.ts`, `wrangler.config.ts`), while `/api/*`, `/docs`, `/redoc`, `/openapi.json`, and `/charts/*` stream through `src/index.ts` to `ORIGIN_API_URL`:
+
+1. Install Node tooling (`cf`, `wrangler`, `typescript`):
+   ```bash
+   npm install
+   npx cf workers types
+   ```
+2. Start the FastAPI origin on `http://127.0.0.1:8501` (command above), then start the Cloudflare Worker dev server:
+   ```bash
+   npm run dev
+   ```
+   Open [http://127.0.0.1:8787](http://127.0.0.1:8787) to verify static assets and proxied API responses (`X-Edge-Worker: smart-triage-edge-worker`).
+3. For remote deployment over Cloudflare Tunnel, expose `http://127.0.0.1:8501` via `cloudflared tunnel`, set `ORIGIN_API_URL` in `.dev.vars` (or Workers variables/secrets from `.dev.vars.example`), sign in (`npx cf auth login`), and run `npm run deploy`.
+
+### Launch Interactive Streamlit Dashboard (Legacy)
 ```bash
 streamlit run app.py
 ```
-Open [http://localhost:8501](http://localhost:8501) in your browser to interact with the Live Queue, Ingestion form, Chatbot, and Analytics.
 
 ### Run Pytest Test Suite
 Execute the entire test suite across all modules:

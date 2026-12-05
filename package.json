@@ -1,0 +1,17 @@
+{
+  "name": "smart-triage-edge-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node ./node_modules/wrangler/bin/cf-wrangler.js dev",
+    "build": "node ./node_modules/wrangler/bin/cf-wrangler.js build",
+    "types": "cf workers types",
+    "deploy": "cf deploy"
+  },
+  "devDependencies": {
+    "cf": "^0.15.0",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.171.0"
+  }
+}

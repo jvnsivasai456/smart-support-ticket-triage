@@ -1,0 +1,7 @@
+# Local Cloudflare Worker overrides for development (copy to .dev.vars if overriding defaults).
+# Point this at your local Uvicorn server (default in cloudflare.config.ts) or a Cloudflare Tunnel URL:
+# ORIGIN_API_URL=http://127.0.0.1:8501
+
+# Optional Cloudflare Access service token if the remote Tunnel origin is protected by Access:
+# CF_ACCESS_CLIENT_ID=your-service-token-id.access
+# CF_ACCESS_CLIENT_SECRET=your-service-token-secret
