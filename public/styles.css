@@ -308,7 +308,7 @@ body {
   gap: 12px;
   min-width: 0;
 }
-.mobile-only-btn { display: none; }
+.btn.mobile-only-btn { display: none; }
 .topbar-title-group { min-width: 0; }
 .topbar-title-group h1 {
   font-size: 18px;
@@ -1168,7 +1168,7 @@ select:focus, input:focus, textarea:focus {
   .search-wrap { width: 210px; }
 }
 @media (max-width: 920px) {
-  .mobile-only-btn { display: inline-flex; }
+  .btn.mobile-only-btn { display: inline-flex; }
   .sidebar-toggle-btn { display: none; }
   .sidebar {
     position: fixed;
