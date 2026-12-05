@@ -1,9 +1,9 @@
-"""FastAPI serverless backend for the Smart Customer Support Ticket Triage System on Vercel.
+"""FastAPI backend for the Smart Customer Support Ticket Triage System.
 
-Adapts the local SQLite + ML/NLP/Chatbot/SciPy triage modules for Vercel's
-serverless runtime by staging a writable copy of ``db/tickets.db`` in ``/tmp``
-when running in a read-only environment and exposing clean JSON REST endpoints
-paired with the static dashboard in ``public/``.
+Serves the modern 3-pane Helpdesk SPA (locally and on Vercel Serverless) and exposes
+full REST endpoints for priority queue triage, multipart screenshot OCR ingestion,
+ticket lifecycle management, agent workload tracking, rule-based chatbot queries,
+and SciPy statistical analytics.
 """
 
 from __future__ import annotations
@@ -12,13 +12,16 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import tempfile
 from typing import Any, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from algo.duplicate_detector import find_duplicate_pairs
+from algo.priority_queue import calculate_priority_score
 from analysis.eda import (
     compute_category_distribution,
     compute_sentiment_summary,
@@ -27,8 +30,6 @@ from analysis.eda import (
     load_tickets_dataframe,
 )
 from analysis.statistics import run_statistical_analysis
-from algo.duplicate_detector import find_duplicate_pairs
-from algo.priority_queue import calculate_priority_score
 from chatbot.bot import ChatbotEngine
 from data.generate_sample_data import generate_tickets
 from data.loader import clean_dataframe
@@ -36,7 +37,7 @@ from db.crud import create_resolution, update_ticket
 from db.database import DEFAULT_DB_PATH, get_connection, initialise_database
 from ml.classifier import DEFAULT_MODELS_DIR, build_pipeline, save_model
 from nlp.cleaner import clean_text
-from nlp.extractor import extract_order_ids
+from nlp.extractor import extract_all, extract_order_ids
 from nlp.sentiment import score_compound
 from pipeline import TriagePipeline
 from vision.ocr import is_ocr_available
@@ -62,13 +63,19 @@ def _seed_cloud_database(db_path: Path, models_dir: Path) -> None:
         agent_map: dict[str, int] = {}
 
         for cat in sorted(df["category"].dropna().unique()):
-            cur = conn.execute("INSERT OR IGNORE INTO categories (name, description) VALUES (?, ?)", (cat, f"{cat} support tickets"))
+            conn.execute(
+                "INSERT OR IGNORE INTO categories (name, description) VALUES (?, ?)",
+                (cat, f"{cat} support tickets"),
+            )
             row = conn.execute("SELECT category_id FROM categories WHERE name = ?", (cat,)).fetchone()
             cat_map[cat] = int(row["category_id"])
 
         for agent in sorted(df["agent_name"].dropna().unique()):
             email = f"{agent.lower().replace(' ', '.')}@support.local"
-            conn.execute("INSERT OR IGNORE INTO agents (name, email, department) VALUES (?, ?, ?)", (agent, email, "General"))
+            conn.execute(
+                "INSERT OR IGNORE INTO agents (name, email, department) VALUES (?, ?, ?)",
+                (agent, email, "General"),
+            )
             row = conn.execute("SELECT agent_id FROM agents WHERE name = ?", (agent,)).fetchone()
             agent_map[agent] = int(row["agent_id"])
 
@@ -164,10 +171,6 @@ def _seed_cloud_database(db_path: Path, models_dir: Path) -> None:
 def resolve_runtime_paths() -> tuple[Path, Path]:
     """Resolve writable database and models paths for local or Vercel execution.
 
-    On Vercel's read-only deployment filesystem, copies the bundled pre-seeded
-    ``db/tickets.db`` and ``ml/models/`` directory into ``/tmp`` on cold start,
-    or seeds ``/tmp`` automatically if the binary artifacts are not bundled.
-
     Returns:
         Tuple of ``(db_path, models_dir)``.
     """
@@ -192,7 +195,6 @@ def resolve_runtime_paths() -> tuple[Path, Path]:
     return tmp_db, tmp_models
 
 
-_DB_PATH, _MODELS_DIR = resolve_runtime_paths()
 _PIPELINE: Optional[TriagePipeline] = None
 _CHATBOT: Optional[ChatbotEngine] = None
 
@@ -200,9 +202,10 @@ _CHATBOT: Optional[ChatbotEngine] = None
 def get_runtime_pipeline() -> TriagePipeline:
     """Lazily initialize and return the singleton TriagePipeline."""
     global _PIPELINE
+    db_path, models_dir = resolve_runtime_paths()
     if _PIPELINE is None:
-        initialise_database(_DB_PATH)
-        _PIPELINE = TriagePipeline(db_path=_DB_PATH, models_dir=_MODELS_DIR)
+        initialise_database(db_path)
+        _PIPELINE = TriagePipeline(db_path=db_path, models_dir=models_dir)
         _PIPELINE.initialize(force_retrain=False)
     return _PIPELINE
 
@@ -210,8 +213,9 @@ def get_runtime_pipeline() -> TriagePipeline:
 def get_runtime_chatbot() -> ChatbotEngine:
     """Lazily initialize and return the singleton ChatbotEngine."""
     global _CHATBOT
+    db_path, _ = resolve_runtime_paths()
     if _CHATBOT is None:
-        _CHATBOT = ChatbotEngine(db_path=_DB_PATH)
+        _CHATBOT = ChatbotEngine(db_path=db_path)
     return _CHATBOT
 
 
@@ -220,7 +224,7 @@ def get_runtime_chatbot() -> ChatbotEngine:
 # ---------------------------------------------------------------------------
 
 class TicketTriageRequest(BaseModel):
-    """Payload for submitting and triaging a new support ticket."""
+    """Payload for submitting and triaging a new support ticket via JSON."""
 
     subject: str = Field(..., min_length=1, max_length=300)
     body: str = Field(..., min_length=1, max_length=10000)
@@ -231,9 +235,11 @@ class TicketTriageRequest(BaseModel):
 
 
 class TicketUpdateRequest(BaseModel):
-    """Payload for updating an existing ticket's status and optional resolution note."""
+    """Payload for updating a ticket's status, urgency, agent, or resolution note."""
 
-    status: str = Field(..., pattern="^(open|in_progress|resolved|closed)$")
+    status: Optional[str] = Field(default=None, pattern="^(open|in_progress|resolved|closed)$")
+    urgency: Optional[str] = Field(default=None, pattern="^(low|medium|high|critical)$")
+    assigned_agent: Optional[int] = None
     resolution_note: Optional[str] = None
 
 
@@ -249,8 +255,8 @@ class ChatRequest(BaseModel):
 
 app = FastAPI(
     title="Smart Customer Support Ticket Triage System",
-    version="1.0.0",
-    description="AI-powered ticket triage API with NLP, ML classification, cosine deduplication, heap priority ranking, SciPy analytics, and rule-based chatbot.",
+    version="2.0.0",
+    description="Next-gen 3-pane Helpdesk API with NLP, ML classification, cosine deduplication, heap priority ranking, SciPy analytics, Vision OCR, and rule-based chatbot.",
 )
 
 app.add_middleware(
@@ -261,25 +267,49 @@ app.add_middleware(
 )
 
 
-@app.get("/", include_in_schema=False)
-def serve_index() -> Any:
-    """Serve the static web dashboard when running locally outside Vercel CDN."""
-    index_file = _PUBLIC_DIR / "index.html"
-    if index_file.exists():
-        return FileResponse(index_file)
-    return {"status": "ok", "message": "Smart Customer Support Ticket Triage API"}
+# Local static file serving (Vercel serves public/** via Edge CDN automatically)
+if not os.environ.get("VERCEL"):
+    @app.get("/", include_in_schema=False)
+    def serve_index() -> Any:
+        """Serve the SPA entry page locally."""
+        index_file = _PUBLIC_DIR / "index.html"
+        if index_file.exists():
+            return FileResponse(index_file)
+        return {"status": "ok", "message": "Smart Customer Support Ticket Triage API"}
+
+    @app.get("/{asset_name}", include_in_schema=False)
+    def serve_root_asset(asset_name: str) -> Any:
+        """Serve root-level static assets (logo.svg, favicon.svg, app.js, styles.css) locally."""
+        if asset_name in ("logo.svg", "favicon.svg", "app.js", "styles.css"):
+            target = _PUBLIC_DIR / asset_name
+            if target.is_file():
+                return FileResponse(target)
+        raise HTTPException(status_code=404, detail="Asset not found")
+
+    @app.get("/charts/{chart_name}", include_in_schema=False)
+    def serve_chart_asset(chart_name: str) -> Any:
+        """Serve EDA chart PNGs locally."""
+        target = (_PUBLIC_DIR / "charts" / chart_name).resolve()
+        if target.parent == (_PUBLIC_DIR / "charts").resolve() and target.is_file():
+            return FileResponse(target)
+        raise HTTPException(status_code=404, detail="Chart not found")
 
 
 @app.get("/api/health")
 def health_check() -> dict[str, Any]:
     """Return system health, queue volume counts, and engine availability."""
     try:
-        initialise_database(_DB_PATH)
-        conn = get_connection(_DB_PATH)
+        db_path, _ = resolve_runtime_paths()
+        initialise_database(db_path)
+        conn = get_connection(db_path)
         try:
             total_tickets = int(conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0])
             open_tickets = int(conn.execute("SELECT COUNT(*) FROM tickets WHERE status = 'open'").fetchone()[0])
             in_progress = int(conn.execute("SELECT COUNT(*) FROM tickets WHERE status = 'in_progress'").fetchone()[0])
+            resolved_tickets = int(conn.execute("SELECT COUNT(*) FROM tickets WHERE status IN ('resolved', 'closed')").fetchone()[0])
+            critical_open = int(
+                conn.execute("SELECT COUNT(*) FROM tickets WHERE urgency = 'critical' AND status IN ('open', 'in_progress')").fetchone()[0]
+            )
             agents_count = int(conn.execute("SELECT COUNT(*) FROM agents").fetchone()[0])
         finally:
             conn.close()
@@ -291,6 +321,8 @@ def health_check() -> dict[str, Any]:
             "total_tickets": total_tickets,
             "open_queue": open_tickets,
             "in_progress": in_progress,
+            "resolved_tickets": resolved_tickets,
+            "critical_open": critical_open,
             "active_agents": agents_count,
         }
     except Exception as exc:
@@ -303,10 +335,12 @@ def list_triaged_tickets(
     category: Optional[str] = Query(default=None),
     urgency: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default="active"),
+    agent_id: Optional[int] = Query(default=None),
     search: Optional[str] = Query(default=None),
-    limit: int = Query(default=30, ge=1, le=200),
+    limit: int = Query(default=60, ge=1, le=300),
 ) -> dict[str, Any]:
     """Fetch priority-ranked tickets with dynamic filtering and KPI summary."""
+    db_path, _ = resolve_runtime_paths()
     where_clauses: list[str] = []
     params: list[Any] = []
 
@@ -320,18 +354,24 @@ def list_triaged_tickets(
 
     if status == "active":
         where_clauses.append("t.status IN ('open', 'in_progress')")
+    elif status == "resolved_all":
+        where_clauses.append("t.status IN ('resolved', 'closed')")
     elif status and status != "All":
         where_clauses.append("t.status = ?")
         params.append(status)
 
+    if agent_id is not None:
+        where_clauses.append("t.assigned_agent = ?")
+        params.append(agent_id)
+
     if search and search.strip():
         like = f"%{search.strip()}%"
-        where_clauses.append("(t.subject LIKE ? OR t.body LIKE ? OR t.order_id LIKE ?)")
-        params.extend([like, like, like])
+        where_clauses.append("(t.subject LIKE ? OR t.body LIKE ? OR t.order_id LIKE ? OR t.customer_email LIKE ?)")
+        params.extend([like, like, like, like])
 
     where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
 
-    conn = get_connection(_DB_PATH)
+    conn = get_connection(db_path)
     try:
         agg_sql = f"""
             SELECT
@@ -357,7 +397,9 @@ def list_triaged_tickets(
                 t.sentiment_score,
                 t.priority_score,
                 t.duplicate_of,
+                t.assigned_agent,
                 t.created_at,
+                t.updated_at,
                 c.name AS category_name,
                 a.name AS agent_name
             FROM tickets t
@@ -369,6 +411,7 @@ def list_triaged_tickets(
         """
         rows = conn.execute(rows_sql, [*params, limit]).fetchall()
         categories_rows = conn.execute("SELECT name FROM categories ORDER BY name").fetchall()
+        agents_rows = conn.execute("SELECT agent_id, name, department FROM agents ORDER BY name").fetchall()
     finally:
         conn.close()
 
@@ -380,13 +423,53 @@ def list_triaged_tickets(
             "duplicate_count": int(agg["duplicate_count"] or 0),
         },
         "categories": [r["name"] for r in categories_rows],
+        "agents": [dict(r) for r in agents_rows],
         "tickets": [dict(r) for r in rows],
     }
 
 
+@app.get("/api/tickets/{ticket_id}")
+def get_ticket_detail(ticket_id: int) -> dict[str, Any]:
+    """Fetch complete details, NLP entities, resolution history, and duplicates for one ticket."""
+    db_path, _ = resolve_runtime_paths()
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute(
+            """
+            SELECT
+                t.*,
+                c.name AS category_name,
+                a.name AS agent_name,
+                a.email AS agent_email,
+                a.department AS agent_department,
+                r.resolution_note,
+                r.resolved_at
+            FROM tickets t
+            LEFT JOIN categories c ON t.category_id = c.category_id
+            LEFT JOIN agents a ON t.assigned_agent = a.agent_id
+            LEFT JOIN resolutions r ON t.ticket_id = r.ticket_id
+            WHERE t.ticket_id = ?
+            """,
+            (ticket_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail=f"Ticket #{ticket_id} not found")
+
+        ticket = dict(row)
+        child_dups = conn.execute(
+            "SELECT ticket_id, subject, status, urgency FROM tickets WHERE duplicate_of = ? ORDER BY ticket_id DESC",
+            (ticket_id,),
+        ).fetchall()
+        ticket["child_duplicates"] = [dict(d) for d in child_dups]
+        ticket["entities"] = extract_all(f"{ticket.get('subject', '')} {ticket.get('body', '')}")
+        return ticket
+    finally:
+        conn.close()
+
+
 @app.post("/api/tickets/triage")
 def triage_new_ticket(payload: TicketTriageRequest) -> dict[str, Any]:
-    """Run the full ML/NLP/Deduplication/Priority pipeline on a submitted ticket."""
+    """Run the full ML/NLP/Deduplication/Priority pipeline on a JSON-submitted ticket."""
     try:
         pipeline = get_runtime_pipeline()
         cat_arg = None if not payload.category_name or payload.category_name == "Auto-Detect (ML)" else payload.category_name
@@ -408,22 +491,118 @@ def triage_new_ticket(payload: TicketTriageRequest) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=f"Triage error: {exc}") from exc
 
 
+@app.post("/api/tickets/triage-upload")
+async def triage_new_ticket_with_attachment(
+    subject: str = Form(..., min_length=1, max_length=300),
+    body: str = Form(..., min_length=1, max_length=10000),
+    customer_email: Optional[str] = Form(default=None),
+    order_id: Optional[str] = Form(default=None),
+    urgency: Optional[str] = Form(default=None),
+    category_name: Optional[str] = Form(default=None),
+    attachment: Optional[UploadFile] = File(default=None),
+) -> dict[str, Any]:
+    """Triage a ticket submitted via multipart form with an optional screenshot image."""
+    temp_path: Optional[Path] = None
+    try:
+        if attachment and attachment.filename:
+            suffix = Path(attachment.filename).suffix or ".png"
+            content = await attachment.read()
+            if content:
+                with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                    tmp.write(content)
+                    temp_path = Path(tmp.name)
+
+        pipeline = get_runtime_pipeline()
+        cat_arg = None if not category_name or category_name == "Auto-Detect (ML)" else category_name
+        urg_arg = None if not urgency or urgency == "Auto-Detect (ML)" else urgency
+
+        result = pipeline.triage_ticket(
+            subject=subject.strip(),
+            body=body.strip(),
+            customer_email=customer_email.strip() if customer_email else None,
+            order_id=order_id.strip() if order_id else None,
+            urgency=urg_arg,
+            category_name=cat_arg,
+            attachment_path=temp_path,
+            auto_save=True,
+        )
+        return result
+    except Exception as exc:
+        logger.exception("Multipart ticket triage failed: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Triage upload error: {exc}") from exc
+    finally:
+        if temp_path and temp_path.exists():
+            try:
+                temp_path.unlink()
+            except Exception:
+                pass
+
+
 @app.patch("/api/tickets/{ticket_id}")
 def patch_ticket_status(ticket_id: int, payload: TicketUpdateRequest) -> dict[str, Any]:
-    """Update ticket status and optionally create a resolution record."""
-    conn = get_connection(_DB_PATH)
+    """Update ticket status, urgency, assigned agent, and/or resolution note."""
+    db_path, _ = resolve_runtime_paths()
+    conn = get_connection(db_path)
     try:
-        updated = update_ticket(conn, ticket_id=ticket_id, status=payload.status)
-        if not updated:
+        existing = conn.execute("SELECT * FROM tickets WHERE ticket_id = ?", (ticket_id,)).fetchone()
+        if not existing:
             raise HTTPException(status_code=404, detail=f"Ticket #{ticket_id} not found")
+
+        updates: dict[str, Any] = {}
+        if payload.status is not None:
+            updates["status"] = payload.status
+        if payload.urgency is not None:
+            updates["urgency"] = payload.urgency
+            ticket_dict = dict(existing)
+            ticket_dict["urgency"] = payload.urgency
+            updates["priority_score"] = calculate_priority_score(ticket_dict)
+        if payload.assigned_agent is not None:
+            updates["assigned_agent"] = payload.assigned_agent if payload.assigned_agent > 0 else None
+
+        if updates:
+            update_ticket(conn, ticket_id=ticket_id, **updates)
 
         if payload.status in ("resolved", "closed") and payload.resolution_note and payload.resolution_note.strip():
             existing_res = conn.execute("SELECT resolution_id FROM resolutions WHERE ticket_id = ?", (ticket_id,)).fetchone()
-            if not existing_res:
+            if existing_res:
+                conn.execute(
+                    "UPDATE resolutions SET resolution_note = ? WHERE ticket_id = ?",
+                    (payload.resolution_note.strip(), ticket_id),
+                )
+                conn.commit()
+            else:
                 create_resolution(conn, ticket_id=ticket_id, resolution_note=payload.resolution_note.strip())
 
-        logger.info("Updated ticket id=%d status=%s", ticket_id, payload.status)
-        return {"ticket_id": ticket_id, "status": payload.status, "updated": True}
+        logger.info("Updated ticket id=%d fields=%s", ticket_id, list(updates.keys()))
+        return {"ticket_id": ticket_id, "updated": True, **updates}
+    finally:
+        conn.close()
+
+
+@app.get("/api/agents")
+def list_agents_workload() -> dict[str, Any]:
+    """Return all support agents with active, resolved, and total ticket counts."""
+    db_path, _ = resolve_runtime_paths()
+    conn = get_connection(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT
+                a.agent_id,
+                a.name,
+                a.email,
+                a.department,
+                COUNT(t.ticket_id) AS total_tickets,
+                SUM(CASE WHEN t.status IN ('open', 'in_progress') THEN 1 ELSE 0 END) AS active_tickets,
+                SUM(CASE WHEN t.status IN ('resolved', 'closed') THEN 1 ELSE 0 END) AS resolved_tickets,
+                COALESCE(AVG(CASE WHEN t.status IN ('open', 'in_progress') THEN t.priority_score END), 0.0) AS avg_active_priority
+            FROM agents a
+            LEFT JOIN tickets t ON a.agent_id = t.assigned_agent
+            GROUP BY a.agent_id
+            ORDER BY active_tickets DESC, a.name ASC
+            """
+        ).fetchall()
+        return {"agents": [dict(r) for r in rows]}
     finally:
         conn.close()
 
