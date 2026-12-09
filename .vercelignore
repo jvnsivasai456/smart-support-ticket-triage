@@ -3,7 +3,8 @@
 **/__pycache__/
 *.pyc
 tests/
-data/
+data/screenshots/
+data/*.csv
 analysis/charts/
 app.py
 main.py

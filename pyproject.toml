@@ -3,6 +3,17 @@ name = "smart-customer-support-ticket-triage"
 version = "1.0.0"
 description = "AI-powered customer support ticket triage system with NLP, ML classification, cosine deduplication, heap priority ranking, SciPy analytics, and rule-based chatbot."
 requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "pydantic>=2.10.0",
+    "python-multipart>=0.0.9",
+    "numpy==2.5.2",
+    "scipy==1.18.1",
+    "scikit-learn==1.9.1",
+    "pandas==3.0.6",
+    "nltk==3.10.4",
+    "joblib==1.6.0",
+]
 
 [tool.vercel]
 entrypoint = "api.server:app"

@@ -1,6 +1,9 @@
 # Smart Customer Support Ticket Triage System
 
-An end-to-end, multi-modal AI-powered Customer Support Ticket Triage System built in Python. The system reads incoming customer inquiries, extracts business entities and sentiment, flags duplicates using cosine similarity, predicts ticket categories and urgencies with Scikit-learn machine learning models, ranks ticket handling via a max-heap priority queue, performs rigorous SciPy statistical hypothesis testing, preprocesses screenshot attachments with OpenCV and Tesseract OCR, answers natural language questions via an intelligent rule-based chatbot, and provides an interactive Streamlit web dashboard.
+**Live Online App (Vercel Production)**: https://smart-support-ticket-triage-gules.vercel.app
+*(Protected by Vercel Authentication by default; sign in to Vercel or toggle Deployment Protection in project settings for public anonymous access.)*
+
+An end-to-end, multi-modal AI-powered Customer Support Ticket Triage System built in Python. The system reads incoming customer inquiries, extracts business entities and sentiment, flags duplicates using cosine similarity, predicts ticket categories and urgencies with Scikit-learn machine learning models, ranks ticket handling via a max-heap priority queue, performs rigorous SciPy statistical hypothesis testing, preprocesses screenshot attachments with OpenCV and Tesseract OCR, answers natural language questions via an intelligent rule-based chatbot, and provides an interactive Support Operations web dashboard.
 
 ---
 
